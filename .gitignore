@@ -29,6 +29,10 @@ local.properties
 node_modules/
 dist/
 
+# Generated from assets/key-art.webp.b64 by tools/generate-key-art.mjs
+assets/splash.png
+assets/splash-dark.png
+
 # OS / editors
 .DS_Store
 Thumbs.db
