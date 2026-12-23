@@ -38,12 +38,15 @@ async function loadSharp() {
 }
 
 const artB64 = await readFile(path.join(root, 'assets', 'key-art.webp.b64'), 'utf8');
+const splashB64 = await readFile(
+  path.join(root, 'assets', 'animated-splash.mp4.b64'), 'utf8',
+).catch(() => '');
 
 // Skip when nothing changed since the last generation (local rebuilds);
 // CI checkouts have no stamp and always generate. `npm run key-art`
 // passes --force. Delete node_modules/.cache/key-art.stamp to redo.
 const stampPath = path.join(root, 'node_modules', '.cache', 'key-art.stamp');
-const artHash = createHash('sha256').update(artB64).digest('hex');
+const artHash = createHash('sha256').update(artB64).update(splashB64).digest('hex');
 if (!process.argv.includes('--force') && existsSync(stampPath)) {
   const stamp = await readFile(stampPath, 'utf8').catch(() => '');
   if (stamp.trim() === artHash) {
@@ -166,5 +169,20 @@ for (const name of ['splash.png', 'splash-dark.png']) {
 
 await mkdir(path.dirname(stampPath), { recursive: true });
 await writeFile(stampPath, artHash + '\n');
+
+// Animated loading splash: decode the MP4 into public/ so Vite copies it
+// into dist (and Capacitor syncs it into the native apps). The committed
+// form is base64 text for the same text-only push reason as the key art;
+// public/animated-splash.mp4 itself is gitignored.
+if (splashB64) {
+  const mp4 = Buffer.from(splashB64.replace(/\s+/g, ''), 'base64');
+  // ISO-BMFF box type at offset 4 must be 'ftyp' or the decode is wrong.
+  if (mp4.length < 10000 || mp4.toString('ascii', 4, 8) !== 'ftyp') {
+    throw new Error('generate-key-art: animated splash decode looks wrong');
+  }
+  await mkdir(path.join(root, 'public'), { recursive: true });
+  await writeFile(path.join(root, 'public', 'animated-splash.mp4'), mp4);
+  console.log(`generate-key-art: wrote animated splash (${mp4.length} bytes)`);
+}
 
 console.log(`generate-key-art: wrote ${written} icon/splash images from key art`);

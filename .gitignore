@@ -38,3 +38,6 @@ assets/splash-dark.png
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated from assets/animated-splash.mp4.b64 by tools/generate-key-art.mjs
+public/animated-splash.mp4

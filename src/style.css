@@ -457,3 +457,15 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .ach-bar { height: 5px; background: #000a; border-radius: 3px; margin-top: 6px; overflow: hidden; }
 .ach-bar i { display: block; height: 100%; background: var(--ember); }
 .trader-line { font-style: italic; }
+
+/* ---------- Animated loading splash ---------- */
+#animated-splash { position: fixed; inset: 0; z-index: 60; background: #0b0908; display: flex; align-items: center; justify-content: center; overflow: hidden; transition: opacity 0.4s; }
+#animated-splash.done { opacity: 0; pointer-events: none; }
+#animated-splash-static, #animated-splash-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#animated-splash.static-only #animated-splash-video { display: none; }
+#animated-splash-loading { position: absolute; bottom: calc(28px + var(--safe-b)); left: 0; right: 0; text-align: center; color: #ffd9b0; font-family: var(--serif); letter-spacing: 0.25em; font-size: 13px; text-transform: uppercase; text-shadow: 0 2px 8px #000; }
+#animated-splash-skip { position: absolute; top: calc(14px + var(--safe-t)); right: calc(14px + var(--safe-r)); padding: 8px 16px; border-radius: 999px; background: rgba(20, 15, 13, 0.72); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) {
+  #animated-splash { transition: none; }
+  #animated-splash-video { display: none; }
+}

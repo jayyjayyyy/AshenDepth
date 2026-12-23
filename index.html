@@ -53,6 +53,49 @@
     </div>
 
     <div id="screen"></div>
+    <div id="animated-splash" role="status" aria-label="Loading Ashen Depths">
+      <img id="animated-splash-static" src="./icon-512.png" alt="" />
+      <video id="animated-splash-video" src="./animated-splash.mp4" poster="./icon-512.png"
+             autoplay muted loop playsinline preload="auto" disablepictureinpicture></video>
+      <div id="animated-splash-loading">Loading…</div>
+      <button id="animated-splash-skip" type="button">Skip</button>
+    </div>
+    <script>
+      // Animated loading splash. Runs before the game bundle so it shows
+      // instantly; the game loads in parallel underneath and calls
+      // window.__dismissAnimatedSplash() when models are ready. It can
+      // never trap the player: tap/Skip dismisses, reduced-motion gets
+      // the static key art, a video error falls back to that same art,
+      // and an 8s safety timer dismisses even if the bundle fails.
+      (function () {
+        var el = document.getElementById("animated-splash");
+        var video = document.getElementById("animated-splash-video");
+        var done = false;
+        function dismiss() {
+          if (done || !el) return;
+          done = true;
+          el.classList.add("done");
+          try { video.pause(); } catch (e) {}
+          setTimeout(function () { el.remove(); }, 450);
+        }
+        window.__dismissAnimatedSplash = dismiss;
+        document.getElementById("animated-splash-skip").addEventListener("click", dismiss);
+        el.addEventListener("click", dismiss);
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" || e.key === "Enter" || e.key === " ") dismiss();
+        });
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          el.classList.add("static-only");
+          video.removeAttribute("autoplay");
+          try { video.pause(); } catch (e) {}
+        } else {
+          video.addEventListener("error", function () { el.classList.add("static-only"); }, true);
+          var p = video.play();
+          if (p && p.catch) p.catch(function () { el.classList.add("static-only"); });
+        }
+        setTimeout(dismiss, 8000);
+      })();
+    </script>
     <div id="fade"></div>
     <script type="module" src="./src/main.js"></script>
   </body>

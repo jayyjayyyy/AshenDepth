@@ -21,7 +21,15 @@ document.addEventListener("visibilitychange", () => {
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-loadModels().finally(() => menus.openTitle());
+// Models load in parallel under the animated splash; dismiss it (unless
+// the player already skipped) once ready, after a brief minimum show so
+// a fast load doesn't flash it. The splash's own 8s timer is the backstop.
+const splashShownAt = performance.now();
+loadModels().finally(() => {
+  menus.openTitle();
+  const wait = Math.max(0, 1200 - (performance.now() - splashShownAt));
+  setTimeout(() => window.__dismissAnimatedSplash?.(), wait);
+});
 
 // Handy for testing from the browser console.
 window.__game = game;

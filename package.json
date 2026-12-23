@@ -4,12 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node tools/generate-key-art.mjs",
     "dev": "vite --host",
     "key-art": "node tools/generate-key-art.mjs --force",
     "prebuild": "node tools/generate-key-art.mjs",
     "build": "vite build",
     "preview": "vite preview --host",
-    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs",
+    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs && node tests/animated-splash.test.mjs",
     "android": "npm run build && npx cap sync android && npx cap open android",
     "ios": "npm run build && npx cap sync ios && npx cap open ios"
   },
