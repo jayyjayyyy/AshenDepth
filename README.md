@@ -131,6 +131,20 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 | ☰: skills, gear, character | Tab / Esc |
 | Map (top-left): tap to enlarge the whole floor | N |
 
+**Controller:** pair an Xbox, PlayStation or similar pad with the phone or computer and it just works, menus included.
+
+| Button (Xbox names) | In a fight | In menus |
+| --- | --- | --- |
+| Left stick | move | move the highlight (or D-pad) |
+| X or RT | attack (hold) | |
+| Y / B / RB | abilities 1, 2, 3 | B: back, RB: next tab |
+| LT / LB | legendary skill / play a card (Jester) | LB: previous tab |
+| A | talk, rest, descend | choose |
+| D-pad left / right | health / MP potion | |
+| D-pad up or View | big map | |
+| Menu | pause | close |
+| Right stick | | scroll |
+
 ### Graphics
 
 Menu (☰) → **Character** → **Graphics**: **High** adds a glow effect to fire, magic and eyes; **Low** turns it off and renders at lower resolution, for smoother play on older phones.

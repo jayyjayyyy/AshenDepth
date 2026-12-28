@@ -57,7 +57,8 @@ export class Menus {
     if (this.game.char && !this.game.player?.dead) this.game.paused = false;
   }
 
-  on(sel, fn) { this.root.querySelectorAll(sel).forEach((el) => el.addEventListener("click", (e) => fn(el, e))); }
+  // data-pad marks what a controller can highlight and choose (ui/gamepad.js).
+  on(sel, fn) { this.root.querySelectorAll(sel).forEach((el) => { el.dataset.pad = ""; el.addEventListener("click", (e) => fn(el, e)); }); }
 
   // ---------------- loading ----------------
   openLoading() {
@@ -175,6 +176,8 @@ export class Menus {
     const rows = touch
       ? [["Move", "Drag anywhere on the left side of the screen"], ["Attack", "Hold ⚔ to keep swinging"], ["Abilities", "The three round buttons (they cost MP)"], ["Legendary skill", "The gold button, once you've learned it"], ["Potions", "Red heals, blue restores MP"], ["Map", "Tap the minimap to make it bigger"], ["Menu", "Tap your health panel for skills, gear and settings"]]
       : [["Move", "WASD or the arrow keys"], ["Attack", "Space or J (hold to repeat)"], ["Abilities", "1, 2 and 3 (they cost MP)"], ["Legendary skill", "4 or G"], ["Potions", "Q heals, E restores MP"], ["Interact", "F (doors, chests, traders, bonfires)"], ["Map and menu", "N for the big map, Tab or M for skills, gear and settings"]];
+    if ([...(navigator.getGamepads?.() || [])].some((p) => p?.connected)) rows.splice(0, rows.length,
+      ["Move", "Left stick"], ["Attack", "X or RT (hold to repeat)"], ["Abilities", "Y, B and RB (they cost MP)"], ["Legendary skill", "LT"], ["Jester card", "LB"], ["Interact", "A (doors, chests, traders, bonfires)"], ["Potions", "D-pad left heals, right restores MP"], ["Map and menu", "D-pad up for the big map, Menu for skills, gear and settings"]);
     this.render(`<div class="panel" style="max-width:460px"><div class="panel-head"><h2>How to play</h2></div><div class="panel-body">
       <div class="stats-list guide">${rows.map(([a, b]) => `<b>${a}</b><span>${b}</span>`).join("")}</div>
       <p class="empty-note">Go down floor by floor. Every 5th floor has a bonfire: rest there to heal and save. If you die, you go back to your last bonfire.</p>

@@ -476,3 +476,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   #animated-splash { transition: none; }
   #animated-splash-video { display: none; }
 }
+
+/* Controller highlight in menus (ui/gamepad.js) */
+.pad-focus { outline: 3px solid #ffd24a !important; outline-offset: 2px; box-shadow: 0 0 16px rgba(255, 170, 60, 0.75) !important; }
+svg .pad-focus { filter: drop-shadow(0 0 5px #ffd24a); }
