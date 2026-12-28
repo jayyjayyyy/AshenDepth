@@ -6,6 +6,7 @@ import "@fontsource/inter/700.css";
 import { Game } from "./game/game.js";
 import { Hud } from "./ui/hud.js";
 import { Menus } from "./ui/menus.js";
+import { GamepadInput } from "./ui/gamepad.js";
 import { loadModels } from "./game/models.js";
 import { learn, equipItem } from "./game/progression.js";
 import { unlockAll } from "./game/feats.js";
@@ -14,6 +15,7 @@ const hud = new Hud();
 const game = new Game(document.getElementById("view"), hud);
 const menus = new Menus(game, hud);
 hud.bind(game, menus);
+new GamepadInput(game, hud, menus);
 
 // Pause when the app goes to the background.
 document.addEventListener("visibilitychange", () => {

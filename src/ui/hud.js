@@ -123,11 +123,12 @@ export class Hud {
     if (k.has("d") || k.has("arrowright")) x += 1;
     if (k.has("w") || k.has("arrowup")) z -= 1;
     if (k.has("s") || k.has("arrowdown")) z += 1;
+    if (this.padMove) { x = this.padMove.x; z = this.padMove.z; }
     if (this.touchMove) { x = this.touchMove.x; z = this.touchMove.z; }
     const l = Math.hypot(x, z);
     if (l > 1) { x /= l; z /= l; }
     g.input.x = x; g.input.z = z;
-    g.input.attack = !!this.attackTouch || k.has(" ") || k.has("j");
+    g.input.attack = !!this.attackTouch || !!this.padAttack || k.has(" ") || k.has("j");
   }
 
   // ---------------- per frame ----------------
