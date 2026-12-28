@@ -1,9 +1,9 @@
 // Offline support for the web version. Pages and code are fetched fresh when online
 // (so updates show up right away) and served from the cache when offline.
-const CACHE = "ashen-depths-v1";
+const CACHE = "ashen-depths-v2";
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./models/manifest.json"])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./animated-splash.mp4", "./models/manifest.json"])));
   self.skipWaiting();
 });
 

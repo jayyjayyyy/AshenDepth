@@ -4,28 +4,32 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node tools/generate-key-art.mjs",
     "dev": "vite --host",
+    "key-art": "node tools/generate-key-art.mjs --force",
+    "prebuild": "node tools/generate-key-art.mjs",
     "build": "vite build",
+    "postbuild": "node tools/compress-models.mjs dist/models",
     "preview": "vite preview --host",
-    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs && node tests/backup.test.mjs",
-    "android": "vite build && npx cap sync android && npx cap open android",
-    "ios": "vite build && npx cap sync ios && npx cap open ios"
+    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs && node tests/backup.test.mjs && node tests/animated-splash.test.mjs",
+    "android": "npm run build && npx cap sync android && npx cap open android",
+    "ios": "npm run build && npx cap sync ios && npx cap open ios"
   },
   "dependencies": {
-    "@capacitor/core": "7.4.4",
+    "@capacitor/core": "7.6.11",
     "@fontsource/cinzel": "5.2.6",
     "@fontsource/inter": "5.2.6",
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@capacitor/android": "7.4.4",
-    "@capacitor/assets": "3.0.5",
-    "@capacitor/cli": "7.4.4",
-    "@capacitor/ios": "^7.4.4",
+    "@capacitor/android": "7.6.11",
+    "@capacitor/cli": "7.6.11",
+    "@capacitor/ios": "7.6.11",
     "@gltf-transform/core": "4.5.0",
     "@gltf-transform/extensions": "4.5.0",
     "@gltf-transform/functions": "^4.5.0",
     "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6",
     "vite": "8.4.1"
   }
 }
