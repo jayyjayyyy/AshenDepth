@@ -10,6 +10,8 @@ It runs three ways from the same code:
 
 Built with Three.js (3D), Vite (bundling) and Capacitor (Android and iOS apps).
 
+`npm run build` also shrinks the 3D models in the finished build by about a third (`tools/compress-models.mjs`). The originals in `public/models` stay as they are.
+
 ## Get the Android app
 
 1. On your phone, open **github.com/jayyjayyyy/Ashen-Depth/releases** and open **Latest Android build**.

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SHARED, disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
@@ -24,7 +25,7 @@ export async function loadModels(onProgress = () => {}) {
   let manifest;
   try { manifest = await (await fetch("models/manifest.json")).json(); } catch { return; }
   heldByKey = manifest.held || {};
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // builds ship compressed models (tools/compress-models.mjs)
   const jobs = [];
   for (const [key, file] of Object.entries(manifest.models || {})) {
     jobs.push(loadGlb(loader, `models/${file}`).then((g) => { glbCache[key] = g; }).catch((e) => console.warn(`Model ${key} (${file}) failed to load, using stand-in`, e)));

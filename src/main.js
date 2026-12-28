@@ -21,9 +21,16 @@ document.addEventListener("visibilitychange", () => {
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-// Show the title art and a progress bar right away while the 3D models load.
+// Models load under the animated splash, with the title art and a progress bar behind it for
+// anyone who skips. Dismiss the splash once they're ready, after a brief minimum show so a fast
+// load doesn't flash it. The splash's own 8s timer is the backstop.
+const splashShownAt = performance.now();
 menus.openLoading();
-loadModels((done, total) => menus.setLoading(done, total)).finally(() => menus.openTitle());
+loadModels((done, total) => menus.setLoading(done, total)).finally(() => {
+  menus.openTitle();
+  const wait = Math.max(0, 1200 - (performance.now() - splashShownAt));
+  setTimeout(() => window.__dismissAnimatedSplash?.(), wait);
+});
 
 // Android Back button: MainActivity calls this. Close the open menu, or pause the game.
 window.__onBack = () => menus.back();
