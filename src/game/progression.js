@@ -22,6 +22,42 @@ export function newCharacter(classId, difficultyId = "normal", ascension = 0) {
   return st;
 }
 
+// Fill in missing fields on a loaded save. Returns null when the class is unknown
+// so a damaged file cannot crash the title screen or the animation loop.
+export function normalizeCharacter(st) {
+  if (!st || typeof st !== "object") return null;
+  if (!CLASSES[st.classId]) return null;
+  const c = CLASSES[st.classId];
+  st.ranks = st.ranks && typeof st.ranks === "object" && !Array.isArray(st.ranks) ? st.ranks : {};
+  st.equipment = st.equipment && typeof st.equipment === "object" && !Array.isArray(st.equipment)
+    ? st.equipment
+    : { weapon: null, armor: null, accessory: null };
+  for (const slot of ["weapon", "armor", "accessory"]) if (st.equipment[slot] === undefined) st.equipment[slot] = null;
+  st.slots = Array.isArray(st.slots) && st.slots.length ? st.slots.slice(0, 3) : [...c.abilities];
+  while (st.slots.length < 3) st.slots.push(c.abilities[st.slots.length] || c.abilities[0]);
+  st.unlocked = Array.isArray(st.unlocked) ? st.unlocked : [];
+  st.inventory = Array.isArray(st.inventory) ? st.inventory : [];
+  st.potions = st.potions && typeof st.potions === "object" ? st.potions : { hp: 0, mp: 0 };
+  st.potions.hp = Number.isFinite(st.potions.hp) ? st.potions.hp : 0;
+  st.potions.mp = Number.isFinite(st.potions.mp) ? st.potions.mp : 0;
+  st.level = Number.isFinite(st.level) && st.level >= 1 ? st.level : 1;
+  st.xp = Number.isFinite(st.xp) ? st.xp : 0;
+  st.gold = Number.isFinite(st.gold) ? st.gold : 0;
+  st.embers = Number.isFinite(st.embers) ? st.embers : 0;
+  st.skillPoints = Number.isFinite(st.skillPoints) ? st.skillPoints : 0;
+  st.floor = Number.isFinite(st.floor) && st.floor >= 1 ? st.floor : 1;
+  st.kills = Number.isFinite(st.kills) ? st.kills : 0;
+  st.difficulty ||= "normal";
+  st.ascension = Number.isFinite(st.ascension) ? st.ascension : 0;
+  st.pacts = Array.isArray(st.pacts) ? st.pacts : [];
+  st.relics = Array.isArray(st.relics) ? st.relics : [];
+  st.run = st.run && typeof st.run === "object" ? st.run : newRunStats();
+  const s = computeStats(st);
+  if (!Number.isFinite(st.hp)) st.hp = s.hp;
+  if (!Number.isFinite(st.mp)) st.mp = s.mp;
+  return st;
+}
+
 // Numbers for the end-of-run summary.
 export function newRunStats() {
   return { time: 0, dmgDealt: 0, dmgTaken: 0, biggestHit: 0, kills: 0, minis: 0, bosses: 0, gold: 0, embers: 0, secrets: 0, shrines: 0, trials: 0, potions: 0, bestStreak: 0, killer: null };
@@ -61,15 +97,19 @@ export function gainXp(st, amount, cap = Infinity) {
 }
 
 export function computeStats(st, buffs = []) {
-  const c = CLASSES[st.classId];
-  const L = st.level - 1;
+  const c = CLASSES[st.classId] || CLASSES.samurai;
+  st.ranks = st.ranks && typeof st.ranks === "object" && !Array.isArray(st.ranks) ? st.ranks : {};
+  st.equipment = st.equipment && typeof st.equipment === "object" && !Array.isArray(st.equipment)
+    ? st.equipment
+    : { weapon: null, armor: null, accessory: null };
+  const L = Math.max(0, (st.level || 1) - 1);
   const s = {
     hp: c.base.hp + 9 * L, mp: c.base.mp + 5 * L, atk: c.base.atk + 1.4 * L,
     def: c.base.def + 0.6 * L, crit: c.base.crit, speed: c.base.speed, lifesteal: 0, cdr: 0,
   };
   let atkPct = 0;
   s.talents = {};
-  for (const n of skillTree(st.classId)) {
+  for (const n of skillTree(CLASSES[st.classId] ? st.classId : "samurai")) {
     const r = st.ranks[n.id] || 0;
     if (!r) continue;
     for (const [k, v] of Object.entries(n.stats)) s[k] += v * r;
@@ -117,7 +157,9 @@ export function computeStats(st, buffs = []) {
 // Damage/cooldown bonus on an ability from "Empowered" skill nodes.
 export function abilityPower(st, abilityId) {
   let rank = 0;
-  for (const n of skillTree(st.classId)) if (n.upgrade === abilityId) rank += st.ranks[n.id] || 0;
+  const ranks = st.ranks && typeof st.ranks === "object" ? st.ranks : {};
+  const classId = CLASSES[st.classId] ? st.classId : "samurai";
+  for (const n of skillTree(classId)) if (n.upgrade === abilityId) rank += ranks[n.id] || 0;
   return { dmgMul: 1 + 0.3 * rank, cdMul: Math.pow(0.88, rank) };
 }
 

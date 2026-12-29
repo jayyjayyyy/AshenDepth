@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Avatar } from "../game/models.js";
+import { Avatar, ensureModels, keysForHero } from "../game/models.js";
 import { textures } from "../game/textures.js";
 
 // Small turning 3D view of one hero, used on the hero select screen.
@@ -36,6 +36,7 @@ export class HeroPreview {
       this.scene.add(this.avatar.root);
       this.classId = classId;
       this.attackT = 1.2;
+      ensureModels(keysForHero(classId)).catch(() => {});
     }
     const h = this.avatar.height;
     this.camera.position.set(0, h * 0.62, h * 2.15);

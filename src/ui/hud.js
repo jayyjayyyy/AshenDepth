@@ -148,6 +148,7 @@ export class Hud {
   frame(game, dt) {
     if (!game.char) return;
     const ch = game.char, st = game.stats;
+    if (!CLASSES[ch.classId]) return;
     this.text("#hud-class", CLASSES[ch.classId].name);
     this.text("#hud-level", ch.level);
     const sp = this.el$("#hud-sp");

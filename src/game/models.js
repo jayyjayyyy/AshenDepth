@@ -4,6 +4,8 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SHARED, disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
+import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER } from "../data/enemies.js";
+import { SUMMONS } from "../data/items.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
 // Characters are built-in stand-in models until a real model is listed in
@@ -12,30 +14,112 @@ import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSid
 
 const glbCache = {};
 const weaponCache = {};
+const pending = {};
+const failed = {};
 let heldByKey = {};
+let manifest = null;
+let loader = null;
+let manifestJob = null;
 
-async function loadGlb(loader, url) {
-  const gltf = await loader.loadAsync(url);
+async function loadGlb(loaderRef, url) {
+  const gltf = await loaderRef.loadAsync(url);
   // Clones share the file's geometry, so never free it when one enemy dies.
   gltf.scene.traverse((o) => { if (o.geometry) SHARED.add(o.geometry); });
   return gltf;
 }
 
-export async function loadModels(onProgress = () => {}) {
-  let manifest;
-  try { manifest = await (await fetch("models/manifest.json")).json(); } catch { return; }
-  heldByKey = manifest.held || {};
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // builds ship compressed models (tools/compress-models.mjs)
+export async function loadManifest() {
+  if (manifest) return manifest;
+  if (manifestJob) return manifestJob;
+  manifestJob = (async () => {
+    try { manifest = await (await fetch("models/manifest.json")).json(); }
+    catch { manifest = { models: {}, weapons: {}, held: {} }; }
+    heldByKey = manifest.held || {};
+    loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // builds ship compressed models (tools/compress-models.mjs)
+    return manifest;
+  })();
+  return manifestJob;
+}
+
+function loadOne(kind, key, file) {
+  const cache = kind === "weapon" ? weaponCache : glbCache;
+  if (cache[key]) return Promise.resolve(cache[key]);
+  const id = `${kind}:${key}`;
+  if (pending[id]) return pending[id];
+  pending[id] = loadGlb(loader, `models/${file}`).then((g) => { cache[key] = g; return g; }).catch((e) => {
+    failed[id] = true;
+    console.warn(`${kind === "weapon" ? "Weapon" : "Model"} ${key} (${file}) failed to load${kind === "weapon" ? "" : ", using stand-in"}`, e);
+    return null;
+  }).finally(() => { delete pending[id]; });
+  return pending[id];
+}
+
+// Fetch only the GLBs named in `keys`, plus the weapons those models hold.
+// Cached files resolve immediately so later floors and hero swaps stay smooth.
+export async function ensureModels(keys, onProgress = () => {}) {
+  await loadManifest();
   const jobs = [];
-  for (const [key, file] of Object.entries(manifest.models || {})) {
-    jobs.push(loadGlb(loader, `models/${file}`).then((g) => { glbCache[key] = g; }).catch((e) => console.warn(`Model ${key} (${file}) failed to load, using stand-in`, e)));
-  }
-  for (const [name, file] of Object.entries(manifest.weapons || {})) {
-    jobs.push(loadGlb(loader, `models/${file}`).then((g) => { weaponCache[name] = g; }).catch((e) => console.warn(`Weapon ${name} (${file}) failed to load`, e)));
+  const seenW = new Set();
+  for (const key of keys || []) {
+    const file = manifest.models?.[key];
+    if (file) jobs.push(loadOne("model", key, file));
+    for (const item of heldByKey[key] || []) {
+      if (seenW.has(item.weapon)) continue;
+      seenW.add(item.weapon);
+      const wf = manifest.weapons?.[item.weapon];
+      if (wf) jobs.push(loadOne("weapon", item.weapon, wf));
+    }
   }
   let done = 0;
-  onProgress(0, jobs.length);
+  onProgress(0, jobs.length || 1);
+  if (!jobs.length) { onProgress(1, 1); return; }
   await Promise.all(jobs.map((j) => j.finally(() => onProgress(++done, jobs.length))));
+}
+
+export function keysForHero(classId) {
+  return classId ? [`player_${classId}`] : [];
+}
+
+// Selected hero plus the enemies, minibosses, boss, trader and summons that can
+// appear on this floor. Other GLBs stay unloaded until a later floor needs them.
+export function keysForFloor(floor, classId) {
+  const keys = new Set(keysForHero(classId));
+  keys.add("trader");
+  keys.add("stalker");
+  const n = Math.max(1, floor || 1);
+  for (const [id, m] of Object.entries(MOBS)) {
+    if ((m.minFloor || 1) <= n) keys.add(m.model || id);
+  }
+  for (const m of Object.values(MINIBOSSES)) {
+    keys.add(m.model);
+    if (m.base) keys.add(MOBS[m.base]?.model || m.base);
+  }
+  const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
+  const boss = BOSSES[BOSS_ORDER[bossIdx]];
+  if (boss?.model) keys.add(boss.model);
+  for (const id of Object.keys(SUMMONS)) keys.add(id);
+  if (classId === "ranger") keys.add("wolf");
+  if (classId === "deathknight") keys.add("ghoul");
+  if (classId === "jester") keys.add("player_jester");
+  if (classId === "archer") keys.add("player_archer");
+  return [...keys];
+}
+
+function heldReady(key) {
+  if (!manifest) return false;
+  for (const item of heldByKey[key] || []) {
+    if (!manifest.weapons?.[item.weapon]) continue;
+    if (weaponCache[item.weapon] || failed[`weapon:${item.weapon}`]) continue;
+    return false;
+  }
+  return true;
+}
+
+// Startup only needs the manifest. Heroes and floor enemies load on demand.
+export async function loadModels(onProgress = () => {}) {
+  onProgress(0, 1);
+  await loadManifest();
+  onProgress(1, 1);
 }
 
 const PI = Math.PI;
@@ -1137,22 +1221,41 @@ export class Avatar {
     this.height = height;
     this.swingT = 0; this.flashT = 0; this.time = Math.random() * 10; this.walk = 0;
     this.materials = [];
+    this.golden = golden; this.tint = tint;
     const gltf = glbCache[key];
-    if (gltf) this.useGlb(gltf);
+    if (gltf && heldReady(key)) this.useGlb(gltf);
     else {
-      const built = (BUILDERS[key] || BUILDERS.skeleton)();
-      bake(built.group);
-      this.parts = built;
-      this.body = built.group;
-      // Scale to the requested height (measured standing still).
-      const bb = new THREE.Box3().setFromObject(this.body);
-      const h = Math.max(0.2, bb.max.y - Math.min(0, bb.min.y));
-      this.body.scale.setScalar(height / h);
-      this.root.add(this.body);
+      this.buildStandIn();
+      ensureModels([key]).catch(() => {});
     }
-    // Give every avatar its own materials so hit flashes and gold paint don't leak to others.
+    this.finishLook();
+    // Soft shadow on the ground under the character.
+    const t = textures();
+    const sh = new THREE.Mesh(t.shadowGeo, t.shadowMat);
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.03; sh.renderOrder = 1;
+    sh.scale.setScalar(Math.max(1.1, height * 0.75));
+    this.root.add(sh);
+    this.shadow = sh;
+  }
+
+  buildStandIn() {
+    const built = (BUILDERS[this.key] || BUILDERS.skeleton)();
+    bake(built.group);
+    this.parts = built;
+    this.body = built.group;
+    this.mixer = null; this.anim = null; this.acts = null;
+    // Scale to the requested height (measured standing still).
+    const bb = new THREE.Box3().setFromObject(this.body);
+    const h = Math.max(0.2, bb.max.y - Math.min(0, bb.min.y));
+    this.body.scale.setScalar(this.height / h);
+    this.root.add(this.body);
+  }
+
+  finishLook() {
+    const golden = this.golden, tint = this.tint;
+    this.materials = [];
     this.root.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || o === this.shadow) return;
       o.castShadow = true; // only used on Ultra graphics
       o.material = o.material.clone();
       applyMetalEnv(o.material);
@@ -1171,12 +1274,17 @@ export class Avatar {
       }
       this.materials.push({ m: o.material, e: o.material.emissive.clone(), ei: o.material.emissiveIntensity });
     });
-    // Soft shadow on the ground under the character.
-    const t = textures();
-    const sh = new THREE.Mesh(t.shadowGeo, t.shadowMat);
-    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.03; sh.renderOrder = 1;
-    sh.scale.setScalar(Math.max(1.1, height * 0.75));
-    this.root.add(sh);
+  }
+
+  // Swap a stand-in for the GLB once that file (and its held weapons) are cached.
+  tryUseGlb() {
+    if (this.mixer) return;
+    const gltf = glbCache[this.key];
+    if (!gltf || !heldReady(this.key)) return;
+    if (this.body) { this.root.remove(this.body); disposeObject(this.body); }
+    this.parts = null;
+    this.useGlb(gltf);
+    this.finishLook();
   }
 
   useGlb(gltf) {
@@ -1413,6 +1521,7 @@ export class Avatar {
   }
 
   update(dt, moving) {
+    this.tryUseGlb();
     this.time += dt;
     const t = this.time;
     if (this.swingDelay > 0 && (this.swingDelay -= dt) <= 0) this.swingT = 0.3;

@@ -1,8 +1,12 @@
 // Circular ability buttons, painted into a canvas at devicePixelRatio so the rim
 // and cooldown are anti-aliased. A CSS mask rasterizes at CSS pixels and goes
 // jagged on phone screens; this buffer is width × DPR (capped at 3).
+//
+// The rim, core, ticks and halo never change while a cooldown is running, so they
+// are cached per canvas. Each frame of an active cooldown only redraws the sweep.
 
 const DPR_CAP = 3;
+const staticCache = new WeakMap();
 
 function hexToRgb(hex) {
   let h = String(hex).trim().replace("#", "");
@@ -23,21 +27,7 @@ function rgba(hex, a) {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-export function paintDial(canvas, { hero = "#b8312f", accent = "#e8e2d0", sweep = 0, dim = false } = {}) {
-  const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
-  const css = canvas.clientWidth;
-  if (css < 2) return;
-  const size = Math.max(2, Math.round(css * dpr));
-  if (canvas.width !== size || canvas.height !== size) {
-    canvas.width = size;
-    canvas.height = size;
-  }
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, css, css);
-
-  const heroC = dim ? mixHex(hero, "#6a7388", 0.72) : hero;
-  const accentC = dim ? mixHex(accent, "#d5dbe6", 0.58) : accent;
+function paintStatic(ctx, css, heroC, accentC, dim) {
   const cx = css / 2;
   const cy = css / 2;
   const rimW = Math.max(3.75, css * 0.094);
@@ -127,50 +117,90 @@ export function paintDial(canvas, { hero = "#b8312f", accent = "#e8e2d0", sweep 
   ctx.strokeStyle = "rgba(255,244,230,0.34)";
   ctx.stroke();
 
-  if (sweep > 0.004) {
-    const faceR = inner - 1.1;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.beginPath();
-    if (sweep > 0.992) {
-      ctx.arc(cx, cy, faceR + 2, 0, Math.PI * 2);
-    } else {
-      const a0 = -Math.PI / 2 + (1 - sweep) * Math.PI * 2;
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, faceR + 2, a0, -Math.PI / 2);
-      ctx.closePath();
-    }
-    ctx.fillStyle = "rgba(6,4,3,0.74)";
-    ctx.fill();
-    ctx.restore();
+  return { cx, cy, inner };
+}
 
-    if (sweep < 0.992) {
-      const a0 = -Math.PI / 2 + (1 - sweep) * Math.PI * 2;
-      const ex = cx + Math.cos(a0) * faceR;
-      const ey = cy + Math.sin(a0) * faceR;
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(ex, ey);
-      ctx.strokeStyle = rgba(accentC, 0.35);
-      ctx.lineWidth = Math.max(3, css * 0.07);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(ex, ey);
-      ctx.strokeStyle = accentC;
-      ctx.lineWidth = Math.max(1.75, css * 0.032);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(ex, ey);
-      ctx.strokeStyle = "rgba(255,252,248,0.95)";
-      ctx.lineWidth = Math.max(1, css * 0.012);
-      ctx.stroke();
-      ctx.restore();
-    }
+function paintSweep(ctx, css, accentC, sweep, inner) {
+  if (!(sweep > 0.004)) return;
+  const cx = css / 2, cy = css / 2;
+  const faceR = inner - 1.1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.beginPath();
+  if (sweep > 0.992) {
+    ctx.arc(cx, cy, faceR + 2, 0, Math.PI * 2);
+  } else {
+    const a0 = -Math.PI / 2 + (1 - sweep) * Math.PI * 2;
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, faceR + 2, a0, -Math.PI / 2);
+    ctx.closePath();
   }
+  ctx.fillStyle = "rgba(6,4,3,0.74)";
+  ctx.fill();
+  ctx.restore();
+
+  if (sweep < 0.992) {
+    const a0 = -Math.PI / 2 + (1 - sweep) * Math.PI * 2;
+    const ex = cx + Math.cos(a0) * faceR;
+    const ey = cy + Math.sin(a0) * faceR;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ex, ey);
+    ctx.strokeStyle = rgba(accentC, 0.35);
+    ctx.lineWidth = Math.max(3, css * 0.07);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ex, ey);
+    ctx.strokeStyle = accentC;
+    ctx.lineWidth = Math.max(1.75, css * 0.032);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ex, ey);
+    ctx.strokeStyle = "rgba(255,252,248,0.95)";
+    ctx.lineWidth = Math.max(1, css * 0.012);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function cachedStatic(canvas, css, dpr, size, hero, accent, dim) {
+  const heroC = dim ? mixHex(hero, "#6a7388", 0.72) : hero;
+  const accentC = dim ? mixHex(accent, "#d5dbe6", 0.58) : accent;
+  const key = `${css}|${dpr}|${heroC}|${accentC}|${dim ? 1 : 0}`;
+  let rec = staticCache.get(canvas);
+  if (rec && rec.key === key && rec.size === size) return rec;
+  const off = rec?.off || document.createElement("canvas");
+  off.width = size;
+  off.height = size;
+  const octx = off.getContext("2d");
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx.clearRect(0, 0, css, css);
+  const geom = paintStatic(octx, css, heroC, accentC, dim);
+  rec = { key, size, off, geom, accentC };
+  staticCache.set(canvas, rec);
+  return rec;
+}
+
+export function paintDial(canvas, { hero = "#b8312f", accent = "#e8e2d0", sweep = 0, dim = false } = {}) {
+  const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+  const css = canvas.clientWidth;
+  if (css < 2) return;
+  const size = Math.max(2, Math.round(css * dpr));
+  if (canvas.width !== size || canvas.height !== size) {
+    canvas.width = size;
+    canvas.height = size;
+  }
+  const rec = cachedStatic(canvas, css, dpr, size, hero, accent, dim);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(rec.off, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  paintSweep(ctx, css, rec.accentC, sweep, rec.geom.inner);
 }

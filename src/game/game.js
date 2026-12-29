@@ -11,7 +11,7 @@ import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
-import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, legendarySkill } from "./progression.js";
+import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, legendarySkill, normalizeCharacter } from "./progression.js";
 import { newStreak, streakKill, resetStreak } from "./streak.js";
 import { SHRINES, SHRINE_ORDER, OFFERINGS, shrineDef } from "../data/shrines.js";
 import { ELITE_AFFIXES, ELITE_IDS, ELITE_STATS, eliteChance } from "../data/elites.js";
@@ -25,7 +25,7 @@ import { recordKill, recordBest } from "../data/codex.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
-import { Avatar, setMetalEnv, applyMetalEnv } from "./models.js";
+import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
 import { Fx } from "./fx.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
@@ -131,8 +131,57 @@ export class Game {
     this.time = 0;
     this.clock = new THREE.Clock();
     this.resize();
-    window.addEventListener("resize", () => this.resize());
+    this.bindViewport();
+    this.bindContextLoss();
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  bindViewport() {
+    const kick = () => this.resize();
+    window.addEventListener("resize", kick);
+    window.addEventListener("orientationchange", () => { kick(); setTimeout(kick, 80); setTimeout(kick, 320); });
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener("resize", kick);
+      vv.addEventListener("scroll", kick);
+    }
+  }
+
+  bindContextLoss() {
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.wasPausedBeforeLoss = this.paused;
+      this.paused = true;
+      this.showContextLost(true);
+    }, false);
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.restoreAfterContextLoss();
+    }, false);
+  }
+
+  showContextLost(on) {
+    let el = document.getElementById("gl-lost");
+    if (on) {
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "gl-lost";
+        el.innerHTML = `<div class="panel"><div class="panel-body"><p>The graphics context was lost. Drawing will resume as soon as the device restores it.</p></div></div>`;
+        document.body.appendChild(el);
+      }
+      el.classList.remove("hidden");
+    } else if (el) el.classList.add("hidden");
+  }
+
+  restoreAfterContextLoss() {
+    this.contextLost = false;
+    try {
+      this.applyQuality();
+      this.resize();
+    } catch (err) { console.warn("WebGL restore failed", err); }
+    this.showContextLost(false);
+    if (this.char && !this.player?.dead && !this.wasPausedBeforeLoss) this.paused = false;
   }
 
   setQuality(q) {
@@ -169,7 +218,11 @@ export class Game {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const vv = window.visualViewport;
+    const w = Math.max(1, Math.round(vv?.width || window.innerWidth));
+    const h = Math.max(1, Math.round(vv?.height || window.innerHeight));
+    document.documentElement.style.setProperty("--vvw", `${w}px`);
+    document.documentElement.style.setProperty("--vvh", `${h}px`);
     const high = this.quality !== "low", ultra = this.quality === "ultra";
     // Follow the screen's pixel ratio, capped so a DPR-3 phone does not draw the
     // whole dungeon at 3×. Slash ribbons and sparks stay smooth with soft textures
@@ -193,7 +246,10 @@ export class Game {
 
   // ================= runs & floors =================
   startRun(char) {
-    this.char = char;
+    const hero = normalizeCharacter(char);
+    if (!hero) { this.char = null; this.paused = true; this.ui.toast?.("That save could not be read."); return; }
+    this.char = hero;
+    char = hero;
     migrateLegendarySlot(char);
     char.embers ||= 0;
     char.difficulty ||= "normal";
@@ -221,6 +277,7 @@ export class Game {
     this.clearFloor();
     this.char.floor = n;
     this.floor = n;
+    ensureModels(keysForFloor(n, this.char.classId)).catch(() => {});
     if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); this.sanctumFloors = sanctumFloors(this.runSeed); }
     const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
     this.map = map;
@@ -436,6 +493,19 @@ export class Game {
 
   // ================= frame =================
   frame() {
+    if (this.contextLost) return;
+    try { this.drawFrame(); }
+    catch (err) {
+      console.error(err);
+      this.paused = true;
+      try { this.ui.toast?.("Something went wrong. Returning to the title screen."); } catch { /* ignore */ }
+      try { this.clearFloor(); } catch { /* ignore */ }
+      this.char = null;
+      try { this.ui.menus?.openTitle?.(); this.ui.show?.(false); } catch { /* ignore */ }
+    }
+  }
+
+  drawFrame() {
     const real = Math.min(this.clock.getDelta(), 0.05);
     // Hit-stop: the world holds for a few frames so the blow reads. The camera still shakes.
     let dt = real;

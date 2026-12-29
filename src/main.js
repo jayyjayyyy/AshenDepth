@@ -7,9 +7,10 @@ import { Game } from "./game/game.js";
 import { Hud } from "./ui/hud.js";
 import { Menus } from "./ui/menus.js";
 import { GamepadInput } from "./ui/gamepad.js";
-import { loadModels } from "./game/models.js";
+import { loadModels, ensureModels, keysForHero } from "./game/models.js";
 import { learn, equipItem } from "./game/progression.js";
 import { unlockAll } from "./game/feats.js";
+import { loadSave } from "./game/save.js";
 
 const hud = new Hud();
 const game = new Game(document.getElementById("view"), hud);
@@ -23,13 +24,15 @@ document.addEventListener("visibilitychange", () => {
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-// Models load under the animated splash, with the title art and a progress bar behind it for
-// anyone who skips. Dismiss the splash once they're ready, after a brief minimum show so a fast
-// load doesn't flash it. The splash's own 8s timer is the backstop.
+// Only the model manifest is needed before the title screen. Heroes and floor enemies
+// load on demand so startup does not fetch every GLB. Dismiss the splash once the
+// title is ready, after a brief minimum show so a fast load doesn't flash it.
 const splashShownAt = performance.now();
 menus.openLoading();
 loadModels((done, total) => menus.setLoading(done, total)).finally(() => {
   menus.openTitle();
+  const save = loadSave();
+  if (save?.char?.classId) ensureModels(keysForHero(save.char.classId)).catch(() => {});
   const wait = Math.max(0, 1200 - (performance.now() - splashShownAt));
   setTimeout(() => window.__dismissAnimatedSplash?.(), wait);
 });
