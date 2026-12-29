@@ -18,8 +18,9 @@ import { music } from "../game/music.js";
 import { ASCENSION_RULES, ASCENSION_GOAL, unlockedAscension, ascensionMods } from "../data/ascension.js";
 import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.js";
 import { DIFFICULTIES, DIFFICULTY_ORDER, difficulty } from "../data/difficulty.js";
-import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
+import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext, normalizeCharacter } from "../game/progression.js";
 import { loadSave, clearSave, exportBackup, readBackup, importBackup } from "../game/save.js";
+import { ensureModels, keysForHero } from "../game/models.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
 import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, SOUL_BOONS, MAX_BOON_STACKS, TRIUMPH_STACKS, boonText, absorbSoul, activeTriumph, breakdownSouls, breakDown, bindLostSouls, LOST_PER_SOUL, dailyKey, dailyBest, dailyScore, recordDaily } from "../game/runmods.js";
@@ -87,8 +88,8 @@ export class Menus {
   // ---------------- title ----------------
   openTitle() {
     this.hud.show(false);
-    const save = loadSave();
-    const c = save?.char;
+    let save = null, c = null;
+    try { save = loadSave(); c = save?.char && CLASSES[save.char.classId] ? save.char : null; } catch { save = null; c = null; }
     this.render(`
       <div class="logo">ASHEN DEPTHS</div>
       <div class="tag">Descend · Fight · Rest by the fire</div>
@@ -101,7 +102,14 @@ export class Menus {
     `, "title-screen");
     this.on("[data-act=guide]", () => this.openGuide(() => this.openTitle()));
     this.on("[data-act=backup]", () => this.openBackup());
-    this.on("[data-act=continue]", () => this.startGame(structuredClone(save.char)));
+    this.on("[data-act=continue]", () => {
+      try {
+        const fresh = loadSave();
+        const hero = normalizeCharacter(fresh?.char ? structuredClone(fresh.char) : null);
+        if (!hero) { this.openTitle(); return; }
+        this.startGame(hero);
+      } catch { this.openTitle(); }
+    });
     this.on("[data-act=new]", () => this.openClassSelect(undefined, false));
     this.on("[data-act=daily]", () => this.openClassSelect(undefined, true));
     this.on("[data-act=codex]", () => this.openCodex(() => this.openTitle()));
@@ -167,6 +175,7 @@ export class Menus {
     this.root.querySelector("#asc-pick")?.addEventListener("change", (e) => { this.ascPick = +e.target.value; this.openClassSelect(selected, daily); });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
+    ensureModels(keysForHero(selected)).catch(() => {});
   }
 
   // ---------------- how to play ----------------
@@ -225,12 +234,14 @@ export class Menus {
   }
 
   startGame(char) {
+    const hero = normalizeCharacter(char);
+    if (!hero) { this.openTitle(); return; }
     let seen = false;
     try { seen = localStorage.getItem("ashen-depths-guide-v1") === "1"; } catch { seen = true; }
-    if (!seen) return this.openGuide(() => this.startGame(char));
+    if (!seen) return this.openGuide(() => this.startGame(hero));
     this.close();
     this.hud.show(true);
-    this.hud.fade(() => this.game.startRun(char));
+    this.hud.fade(() => this.game.startRun(hero));
   }
 
   // ---------------- pause menu ----------------
@@ -731,7 +742,12 @@ export class Menus {
       ${save ? `<button class="btn primary" data-act="load">Return to bonfire<span class="sub">Floor ${save.char.floor} · Level ${save.char.level}</span></button>` : ""}
       <button class="btn ${save ? "" : "primary"}" data-act="retry">New run as ${CLASSES[game.char.classId].name}</button>
       <button class="btn" data-act="title">Title screen</button>`, "death");
-    this.on("[data-act=load]", () => this.startGame(structuredClone(loadSave().char)));
+    this.on("[data-act=load]", () => {
+      try {
+        const hero = normalizeCharacter(loadSave()?.char ? structuredClone(loadSave().char) : null);
+        if (hero) this.startGame(hero); else this.openTitle();
+      } catch { this.openTitle(); }
+    });
     this.on("[data-act=retry]", () => { const id = game.char.classId, dif = game.char.difficulty, asc = game.char.ascension || 0; clearSave(); this.startGame(newCharacter(id, dif, asc)); });
     this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
   }

@@ -1,3 +1,5 @@
+import { normalizeCharacter } from "./progression.js";
+
 // Progress is saved only at bonfires (every 5th floor). Quitting mid-floor
 // brings you back to the last bonfire you rested at.
 const KEY = "ashen-depths-save-v1";
@@ -13,9 +15,12 @@ export function loadSave() {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data?.char) return null;
+    if (!data?.char || typeof data.char !== "object") return null;
     // Iaido Dash was replaced by Riposte.
     for (const list of [data.char.slots, data.char.unlocked]) if (Array.isArray(list)) list.forEach((id, i) => { if (id === "iaido_dash") list[i] = "riposte"; });
+    const char = normalizeCharacter(data.char);
+    if (!char) return null;
+    data.char = char;
     return data;
   } catch { return null; }
 }
@@ -58,7 +63,7 @@ export function readBackup(code) {
   if (!data || typeof data !== "object") return { ok: false, why: "That code has nothing in it." };
   const keys = Object.keys(data).filter((k) => k.startsWith(PREFIX) && typeof data[k] === "string");
   let char = null;
-  try { char = JSON.parse(data[KEY] || "null")?.char || null; } catch { /* ignore */ }
+  try { char = normalizeCharacter(JSON.parse(data[KEY] || "null")?.char) || null; } catch { /* ignore */ }
   return { ok: true, keys, data, savedAt: parsed.at || null, char };
 }
 
