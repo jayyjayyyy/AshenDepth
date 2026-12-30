@@ -1,4 +1,5 @@
 # Checks every pull request: runs the tests, builds the game and compiles the Android app.
+# It also opens the game in a browser and looks at it (tests/browser).
 # It never publishes anything; android.yml does that from main.
 name: Check
 
@@ -39,3 +40,27 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Open the game and check it
+        run: npm run test:browser
+      - name: Keep the pictures if something looks wrong
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-report
+          path: |
+            playwright-report
+            tests/browser/pictures
+          retention-days: 14

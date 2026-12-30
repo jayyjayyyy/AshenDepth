@@ -13,7 +13,8 @@
     "preview": "vite preview --host",
     "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs && node tests/backup.test.mjs && node tests/save.test.mjs && node tests/models.test.mjs && node tests/animated-splash.test.mjs && node tests/gamepad.test.mjs",
     "android": "npm run build && npx cap sync android && npx cap open android",
-    "ios": "npm run build && npx cap sync ios && npx cap open ios"
+    "ios": "npm run build && npx cap sync ios && npx cap open ios",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@capacitor/core": "7.6.11",
@@ -28,6 +29,7 @@
     "@gltf-transform/core": "4.5.0",
     "@gltf-transform/extensions": "4.5.0",
     "@gltf-transform/functions": "^4.5.0",
+    "@playwright/test": "^1.66.1",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
     "vite": "8.4.1"
