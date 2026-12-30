@@ -3,8 +3,8 @@ import { defineConfig } from "@playwright/test";
 // Opens the finished build (run `npm run build` first) in a phone-sized window and looks at it.
 //   npm run test:browser              check
 //   npm run test:browser -- -u        save new pictures after a change you meant to make
-// The saved pictures are made on GitHub's machines (see .github/workflows/check.yml), so a
-// computer with different fonts or graphics can show small differences.
+// The check allows 2% of a picture to differ, because a
+// computer with different fonts or graphics shows small differences.
 export default defineConfig({
   testDir: "tests/browser",
   snapshotPathTemplate: "{testDir}/pictures/{arg}{ext}",
