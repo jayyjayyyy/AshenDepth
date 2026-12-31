@@ -259,6 +259,7 @@ export class Level {
       });
       pillars.castShadow = plinth.castShadow = true;
       this.group.add(pillars, plinth);
+      this.pillars = { spots: pillarSpots, pillars, plinth };
     }
 
     const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
@@ -295,6 +296,15 @@ export class Level {
     // Boss gates (raised once you enter the boss room); the challenge room gets its own set.
     if (m.gates.length) this.addBarrier("boss", m.gates, 0x330800);
     if (m.challengeGates?.length) this.addBarrier("challenge", m.challengeGates, 0x2a0840);
+  }
+
+  // Leave out the pillar standing here, so it doesn't cover something on the wall.
+  clearPillar(x, z) {
+    const P = this.pillars, k = P ? P.spots.findIndex(([px, pz]) => Math.hypot(px - x, pz - z) < 1.3) : -1;
+    if (k < 0) return;
+    const none = new THREE.Matrix4().makeScale(0, 0, 0);
+    P.pillars.setMatrixAt(k, none); P.plinth.setMatrixAt(k * 2, none); P.plinth.setMatrixAt(k * 2 + 1, none);
+    P.pillars.instanceMatrix.needsUpdate = P.plinth.instanceMatrix.needsUpdate = true;
   }
 
   // Iron bars over a set of doorway tiles. Hidden under the floor until closed.

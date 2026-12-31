@@ -124,12 +124,19 @@ export class Hazards {
     const mark = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 3), new THREE.MeshBasicMaterial({ color: 0xc8a060, transparent: true, opacity: 0.6 })); mark.rotation.x = -Math.PI / 2; mark.position.set(pos.x, 0.09, pos.z);
     this.group.add(mark);
     this.group.add(plate);
+    lv.clearPillar(pos.x + (h.axis === "x" ? h.side * TILE * 1.5 : 0), pos.z + (h.axis === "x" ? 0 : h.side * TILE * 1.5));
     // The shooter: a slot in the wall the arrows come out of.
     const ax = h.axis === "x", side = h.side;
     const wallPos = V(pos.x + (ax ? side * (TILE * 1.5 + 0.05) : 0), pos.z + (ax ? 0 : side * (TILE * 1.5 + 0.05)));
     const shooter = new THREE.Mesh(new THREE.BoxGeometry(ax ? 0.16 : 1.4, 0.5, ax ? 1.4 : 0.16), new THREE.MeshStandardMaterial({ color: 0x2a2420, emissive: 0xff3010, emissiveIntensity: 0.15 }));
     shooter.position.set(wallPos.x, 1.1, wallPos.z); this.group.add(shooter);
-    this.traps.push({ type: "arrows", pos, axis: h.axis, side, wallPos, plate, shooter, cd: 0, armed: true });
+    const tr = { type: "arrows", pos, axis: h.axis, side, wallPos, plate, shooter, cd: 0, armed: true }, facing = Math.atan2(ax ? -side : 0, ax ? 0 : -side);
+    dress(this.group, "arrowplate", [plate, mark], (m) => { m.position.set(pos.x, 0, pos.z); m.rotation.y = facing + Math.PI; }); // the arrow points the way they fly
+    dress(this.group, "arrowslot", [shooter], (m) => {
+      m.position.set(wallPos.x + Math.sin(facing) * 0.22, 0.75, wallPos.z + Math.cos(facing) * 0.22); m.rotation.y = facing;
+      m.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive.set(0x8a1c08); tr.shooter = o; } }); // its own copy: it glows when it is ready
+    });
+    this.traps.push(tr);
   }
 
   addPuzzle(lv, p) {
@@ -144,6 +151,7 @@ export class Hazards {
         const mat = new THREE.MeshStandardMaterial({ color: RUNE_COLORS[i], emissive: RUNE_COLORS[i], emissiveIntensity: 0.15, roughness: 0.5 });
         const rune = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 6, 4 + i), mat); rune.rotation.x = -Math.PI / 2; rune.position.set(pos.x, 0.12, pos.z);
         this.group.add(base, rune);
+        dress(this.group, "runeplate", [base], (m) => m.position.set(pos.x, 0, pos.z));
         return { pos, mat, i };
       });
       const sp = lv.tileCenter(p.pedestal.x, p.pedestal.y);
