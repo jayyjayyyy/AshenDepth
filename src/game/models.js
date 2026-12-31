@@ -9,6 +9,7 @@ import { MOBS, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
 import { Motion, Ragdoll, readModel } from "./motion.js";
 import { rigCloth, ClothSim } from "./cloth.js";
+import { rimLight } from "./look.js";
 import { WeaponGuard, measureBody } from "./weaponguard.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
@@ -1052,7 +1053,7 @@ export function applyMetalEnv(m) {
   if (!m.isMeshStandardMaterial || (m.metalness ?? 0) < 0.35) return;
   const want = metalEnv;
   if (m.envMap === want) return;
-  m.envMap = want; m.envMapIntensity = 0.9; m.needsUpdate = true;
+  m.envMap = want; m.envMapIntensity = 0.22; m.needsUpdate = true;
 }
 
 const TINTS = {
@@ -1144,6 +1145,41 @@ function inPlace(clip, root, up) {
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
 
+// The stock idle turns the whole body up to 120 degrees away from what it faces. Keep its calmest
+// stretch, played there and back, and square it up so everyone stands facing their target.
+export function calmIdle(clip, root, up, rest) {
+  const turnTrack = clip.tracks.find((t) => nodeOf(t) === root && t.name.endsWith(".quaternion"));
+  if (!turnTrack) return clip;
+  const inv = rest.clone().invert(), q = new THREE.Quaternion(), read = turnTrack.createInterpolant();
+  const yawAt = (t) => { q.fromArray(read.evaluate(t)).multiply(inv); return 2 * Math.atan2(q.x * up.x + q.y * up.y + q.z * up.z, q.w); };
+  const FPS = 30, N = Math.floor(clip.duration * FPS), yaw = [];
+  for (let i = 0; i <= N; i++) {
+    let y = yawAt(i / FPS);
+    if (i) y -= 2 * Math.PI * Math.round((y - yaw[i - 1]) / (2 * Math.PI));
+    yaw.push(y);
+  }
+  if (Math.max(...yaw) - Math.min(...yaw) < 0.45) return clip;
+  const W = Math.min(N, Math.round(1.4 * FPS));
+  let from = 0, least = Infinity;
+  for (let i = 0; i + W <= N; i++) { const w = yaw.slice(i, i + W + 1), r = Math.max(...w) - Math.min(...w); if (r < least) { least = r; from = i; } }
+  // There and back, slowing at each end so it breathes instead of bouncing.
+  const frames = W * 2, times = [], at = [];
+  for (let i = 0; i <= frames; i++) { times.push((i / FPS) * 1.35); at.push((from + W * (0.5 - 0.5 * Math.cos((i / frames) * 2 * Math.PI))) / FPS); }
+  const turn = new THREE.Quaternion(), v = new THREE.Vector3();
+  const tracks = clip.tracks.map((t) => {
+    const n = t.getValueSize(), it = t.createInterpolant(), out = new Float32Array(times.length * n), isRoot = nodeOf(t) === root;
+    at.forEach((s, i) => {
+      const val = it.evaluate(s);
+      if (isRoot && !t.name.endsWith(".scale")) {
+        turn.setFromAxisAngle(up, -yawAt(s) - 0.12);
+        if (n === 4) q.fromArray(val).premultiply(turn).toArray(out, i * n); else v.fromArray(val).applyQuaternion(turn).toArray(out, i * n);
+      } else for (let k = 0; k < n; k++) out[i * n + k] = val[k];
+    });
+    return new t.constructor(t.name, times, out);
+  });
+  return new THREE.AnimationClip(clip.name, times[times.length - 1], tracks);
+}
+
 // Bones an attack clip doesn't move (a cape, hair, extra rig bones) would otherwise snap to their
 // rest pose while it plays; hold them where the idle/walk pose has them instead.
 function fillMissing(clip, ref) {
@@ -1193,8 +1229,10 @@ function prepareClips(gltf, model) {
   }
   if (hips && legs.size) legs.add(hips);
   const split = (clip, keepLegs, name) => new THREE.AnimationClip(name, clip.duration, clip.tracks.filter((t) => legs.has(nodeOf(t)) === keepLegs));
+  let idle = find(all, "idle", "stand", "breath");
+  if (idle && root && hips === root.name) idle = calmIdle(idle, root.name, up, root.quaternion);
   const anim = {
-    idle: find(all, "idle", "stand", "breath"),
+    idle,
     run,
     walk: find(all, "walk") || run,
     legsRun: run && legs.size ? split(run, true, `${run.name}_legs`) : null,
@@ -1281,6 +1319,7 @@ export class Avatar {
         o.material.color.set(glowy ? T.glow : T.color);
         o.material.emissive = new THREE.Color(T.emissive); o.material.emissiveIntensity = glowy ? 2.2 : T.ei;
       }
+      rimLight(o.material, /^(player_|trader|wolf|sentinel|bonehound|emberwisp|gravemoth|dragon|cerberus|kingcobra|frostsprite|spectralblade|miretoad)/.test(this.key) ? "hero" : "foe");
       this.materials.push({ m: o.material, e: o.material.emissive.clone(), ei: o.material.emissiveIntensity });
     });
   }
@@ -1398,14 +1437,17 @@ export class Avatar {
         const y = m.position.y + m.geometry.boundingBox.max.y * (m.scale.y || 1);
         if (y > tip) tip = y;
       });
+      // How far the head of a hammer or axe sticks out sideways: that part meets the floor first in a slam.
+      let head = 0;
+      if (/hammer|axe|cleaver|club|hook|ogre/.test(item.weapon)) w.traverse((m) => { const b = m.isMesh && m.geometry?.boundingBox; if (b) head = Math.max(head, b.max.z, -b.min.z); });
       w.userData.tip = tip;
       hand.add(w);
-      held.push({ node: w, bone: item.bone, weapon: item.weapon, tip });
+      held.push({ node: w, bone: item.bone, weapon: item.weapon, tip, head });
     }
     this.motion.bindWeapons(held);
     const file = glbCache[this.key];
     if (file.userData.shape === undefined) file.userData.shape = measureBody(model, this.key);
-    if (file.userData.shape && held.length) this.motion.guard = new WeaponGuard(model, file.userData.shape, held, !!this.motion.grip);
+    if (file.userData.shape && held.length) this.motion.guard = new WeaponGuard(model, file.userData.shape, held, !!this.motion.grip, this.cloth);
     this.ranged = held.some((x) => /bow|staff/.test(x.weapon));
   }
 
@@ -1431,6 +1473,11 @@ export class Avatar {
     this.motion.inertialize(hero ? 0.14 : Math.min(0.2, Math.max(0.08, hitIn * 0.6)));
     const A = this.anim?.attacks;
     const named = A && (A[move] ? move : A[this.anim.alias[move]] ? this.anim.alias[move] : null);
+    // Slams are timed poses (motion.js), so the weapon meets the floor exactly when the shockwave does.
+    if ((move === "slam" || move === "leap") && !named && this.motion.rig) {
+      this.atk = null; this.lunge = null;
+      return { strikeIn: hitIn, dur: this.motion.slam(hitIn), big: true };
+    }
     let clip = !A ? null : named || (A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null);
     // GLBs with a second basic attack (Attack_Alt): pick one of the two at random so repeated
     // swings don't all look the same. Named moves (slam, lunge, ...) and big abilities stay on

@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { planHazards } from "../world/hazards-plan.js";
 import { scaleFor, pickMob } from "../data/enemies.js";
 import { makeLoot } from "../data/items.js";
+import { flame } from "./look.js";
 import { textures } from "./textures.js";
 import { disposeObject } from "./dispose.js";
 import { sfx } from "./sfx.js";
@@ -153,10 +154,10 @@ export class Hazards {
         const pos = lv.tileCenter(t.x, t.y);
         const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.3, 0.5, 10), this.kit.stoneMat); bowl.position.set(pos.x, 0.95, pos.z); bowl.castShadow = true;
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.25, 0.7, 6), this.kit.stoneMat); leg.position.set(pos.x, 0.35, pos.z);
-        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 8), new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7a1a, emissiveIntensity: 2.5 })); flame.position.set(pos.x, 1.6, pos.z); flame.visible = false;
+        const fire = flame(1.5, 2.1); fire.position.set(pos.x, 1.15, pos.z); fire.visible = false;
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.glow, color: 0xffa050, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })); halo.position.set(pos.x, 1.7, pos.z); halo.scale.setScalar(2.6); halo.visible = false;
-        this.group.add(bowl, leg, flame, halo);
-        return { pos, flame, halo, left: 0 };
+        this.group.add(bowl, leg, fire, halo);
+        return { pos, flame: fire, halo, left: 0 };
       });
     }
     this.puzzles.push(pz);
@@ -354,13 +355,13 @@ export class Hazards {
 
   // Braziers: light all four before the first one goes out.
   puzzle_braziers(pz, dt) {
-    if (pz.state === "solved") { pz.lights.forEach((l, i) => { l.flame.scale.y = 1 + Math.sin(this.t * 11 + i) * 0.15; }); return; }
+    if (pz.state === "solved") { pz.lights.forEach((l, i) => { l.flame.scale.y = 2.1 + Math.sin(this.t * 4 + i) * 0.12; }); return; }
     let lit = 0;
     for (const [i, l] of pz.lights.entries()) {
       if (l.left <= 0) continue;
       l.left -= dt;
       const k = Math.max(0.25, l.left / pz.burn);
-      l.flame.scale.set(k, k * (1 + Math.sin(this.t * 11 + i) * 0.15), k);
+      l.flame.scale.set(1.5 * k, 2.1 * k, 1);
       l.halo.material.opacity = 0.25 + 0.4 * k;
       if (l.left <= 0) { l.flame.visible = l.halo.visible = false; sfx.play("sizzle", l.pos); }
       else lit++;

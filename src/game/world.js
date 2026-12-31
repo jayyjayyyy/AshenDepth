@@ -3,6 +3,7 @@ import { FLOOR } from "../world/dungeon.js";
 import { makeRng } from "./rng.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
+import { weather, torch, flame, lookTime } from "./look.js";
 import { buildWallDecor } from "./walldecor.js";
 
 export const TILE = 2; // world units per tile
@@ -177,7 +178,7 @@ export class Level {
 
     const isFloor = (x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h && m.tiles[y * m.w + x] === FLOOR;
     const floorGeo = new THREE.BoxGeometry(TILE, 0.2, TILE);
-    const floorMat = new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 });
+    const floorMat = weather(new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 }), "floor");
     if (hFloors.length) {
       const sm = new THREE.InstancedMesh(floorGeo, floorMat, hFloors.length);
       hFloors.forEach(([x, y], k) => {
@@ -196,7 +197,7 @@ export class Level {
       let walls = 0;
       for (const [ox, oy] of DIRS8) if (!isFloor(x + ox, y + oy)) walls += ox && oy ? 0.5 : 1;
       const v = (0.88 + rng() * 0.12) * (1 - Math.min(walls, 3) * 0.1);
-      if (inBoss(x, y)) col.setRGB(0.95 * v, 0.5 * v, 0.44 * v);
+      if (inBoss(x, y)) col.setRGB(0.88 * v, 0.62 * v, 0.57 * v);
       else if (m.rest) col.setRGB(1.0 * v, 0.88 * v, 0.72 * v);
       else col.setRGB(0.82 * v, 0.8 * v, 0.78 * v);
       floorMesh.setColorAt(k, col);
@@ -208,8 +209,8 @@ export class Level {
     this.group.add(grout);
 
     // Walls: cut-stone faces, dark capstones on top (what the overhead camera mostly sees).
-    const faceMat = new THREE.MeshStandardMaterial({ map: tex.wall.map, normalMap: tex.wall.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92 });
-    const capMat = new THREE.MeshStandardMaterial({ map: tex.cap.map, normalMap: tex.cap.normalMap, roughness: 0.95 });
+    const faceMat = weather(new THREE.MeshStandardMaterial({ map: tex.wall.map, normalMap: tex.wall.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92 }), "wall");
+    const capMat = weather(new THREE.MeshStandardMaterial({ map: tex.cap.map, normalMap: tex.cap.normalMap, roughness: 0.95 }), "cap");
     const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], walls.length);
     walls.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix();
@@ -261,8 +262,6 @@ export class Level {
 
     const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
     // Torches on room walls.
-    const torchGeo = new THREE.ConeGeometry(0.18, 0.5, 6);
-    const flameMat = new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7a1a, emissiveIntensity: 2.5 });
     for (const r of m.rooms) {
       if (r.kind === "secret") continue;
       const spots = [[r.cx, r.y - 1, 0, 1], [r.cx, r.y + r.h, 0, -1], [r.x - 1, r.cy, 1, 0], [r.x + r.w, r.cy, -1, 0]];
@@ -270,11 +269,9 @@ export class Level {
         if (m.tiles[ty * m.w + tx] === FLOOR) continue;
         if (rng() < 0.35 && r.kind !== "boss" && r.kind !== "rest") continue;
         const p = this.tileCenter(tx, ty); p.x += nx * 1.05; p.z += nz * 1.05; p.y = 2.1;
-        const flame = new THREE.Mesh(torchGeo, flameMat); flame.position.copy(p);
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.glow, color: 0xffa050, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
         halo.position.copy(p); halo.position.y += 0.1; halo.scale.setScalar(2.4); this.group.add(halo); this.halos.push(halo);
-        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), rubbleMat); bracket.position.set(p.x, p.y - 0.4, p.z);
-        this.group.add(flame, bracket);
+        this.group.add(torch(p.x + nx * 0.14, p.y - 0.2, p.z + nz * 0.14, nx, nz));
         this.torches.push(p);
       }
     }
@@ -333,7 +330,7 @@ export class Level {
   buildCrack(faceMat, capMat) {
     const s = this.map.crack, g = new THREE.Group();
     const crackMat = new THREE.MeshStandardMaterial({ color: 0xff8a3a, emissive: 0xff5a10, emissiveIntensity: 1.6 });
-    const tint = (m) => { const c = m.clone(); c.color = new THREE.Color(0xb8a898); return c; };
+    const tint = (m) => { const c = weather(m.clone(), m === capMat ? "cap" : "wall"); c.color = new THREE.Color(0xb8a898); return c; };
     const fm = tint(faceMat), cm = tint(capMat);
     for (const t of s.plug) {
       this.blocked.add(t.y * this.map.w + t.x);
@@ -403,9 +400,8 @@ export class Level {
     const logMat = new THREE.MeshStandardMaterial({ color: 0x3a2618 });
     for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.4, 6), logMat); l.rotation.set(Math.PI / 2, 0, (i * Math.PI) / 4); l.position.y = 0.15; g.add(l); }
     const flames = [];
-    for (let i = 0; i < 3; i++) {
-      const f = new THREE.Mesh(new THREE.ConeGeometry(0.4 - i * 0.1, 1.2 - i * 0.2, 7), new THREE.MeshStandardMaterial({ color: [0xff5a1a, 0xff9a2a, 0xffe07a][i], emissive: [0xff3a00, 0xff7a10, 0xffc040][i], emissiveIntensity: 2.2, transparent: true, opacity: 0.9 }));
-      f.position.y = 0.6; g.add(f); flames.push(f);
+    for (const [w, h, x] of [[2.0, 2.9, 0], [1.2, 1.9, -0.35], [1.1, 1.7, 0.38]]) {
+      const f = flame(w, h); f.position.set(x, 0.1, 0); f.userData.tall = h; g.add(f); flames.push(f);
     }
     const sword = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 0.16), new THREE.MeshStandardMaterial({ color: 0x8a8a90, metalness: 0.8, roughness: 0.4 }));
     sword.position.set(0, 0.9, 0); sword.rotation.z = 0.12; g.add(sword);
@@ -416,6 +412,7 @@ export class Level {
   }
 
   update(dt, time) {
+    lookTime.value = time;
     this.halos.forEach((h, i) => { h.scale.setScalar(2.3 + Math.sin(time * 9 + i * 1.7) * 0.18 + Math.sin(time * 23 + i) * 0.08); });
     for (const b of Object.values(this.barriers)) {
       if (!b.mesh.visible) continue;
@@ -428,7 +425,7 @@ export class Level {
       this.teleporter.beam.material.opacity = 0.16 + Math.sin(time * 3) * 0.06;
     }
     if (this.bonfire) {
-      this.bonfire.flames.forEach((f, i) => { f.scale.y = 1 + Math.sin(time * (9 + i * 3)) * 0.15; f.rotation.y += dt * (1 + i); });
+      this.bonfire.flames.forEach((f, i) => { f.scale.y = f.userData.tall * (1 + Math.sin(time * (3 + i * 2)) * 0.06); });
       this.bonfire.light.intensity = 26 + Math.sin(time * 13) * 4 + Math.sin(time * 7.3) * 3;
     }
   }

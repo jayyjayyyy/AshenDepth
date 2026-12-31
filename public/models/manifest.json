@@ -98,7 +98,7 @@
       { "bone": "RightHand", "weapon": "skeleton_sword", "rot": [1.5707963267948966, 0, 0] },
       { "bone": "LeftHand", "weapon": "skeleton_shield", "rot": [3.141593, 1.570796, 0], "pos": [-0.09, -0.02, 0] }
     ],
-    "sentinel": [{ "bone": "LeftHand", "weapon": "sentinel_towershield", "rot": [3.141593, -1.570796, 0], "pos": [-0.16, 0.02, 0] }],
+    "sentinel": [{ "bone": "LeftHand", "weapon": "sentinel_towershield", "rot": [3.141593, -1.570796, 0], "pos": [-0.24, 0.02, 0] }],
     "trader": [{ "bone": "RightHand", "weapon": "trader_lantern", "rot": [1.5707963267948966, 0, 0] }]
   }
 }

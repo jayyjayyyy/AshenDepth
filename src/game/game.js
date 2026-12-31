@@ -3,6 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { grade, motes } from "./look.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
@@ -106,14 +107,15 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0908);
-    this.scene.fog = new THREE.Fog(0x0b0908, 18, 38);
+    this.scene.background = new THREE.Color(0x07080c);
+    this.scene.fog = new THREE.Fog(0x07080c, 18, 38);
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
     this.camOffset = new THREE.Vector3(0, 14, 9.5);
 
-    this.scene.add(new THREE.HemisphereLight(0x9a8a7c, 0x140e0c, 0.7));
-    const sun = new THREE.DirectionalLight(0xffd8b0, 0.5); sun.position.set(6, 20, 8); this.scene.add(sun);
-    this.playerLight = new THREE.PointLight(0xffb878, 30, 20, 1.4); this.scene.add(this.playerLight);
+    // Cold light from above and behind, warm light from fire: that contrast lifts people off the floor.
+    this.scene.add(new THREE.HemisphereLight(0x8ea2c8, 0x1a1310, 0.7));
+    const moon = new THREE.DirectionalLight(0x9db6f0, 0.7); moon.position.set(-5, 14, -11); this.scene.add(moon);
+    this.playerLight = new THREE.PointLight(0xffc797, 30, 20, 1.4); this.scene.add(this.playerLight);
     // Ultra: the light you carry casts real shadows from you, enemies, walls and pillars.
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.playerLight.shadow.mapSize.set(1024, 1024);
@@ -121,14 +123,17 @@ export class Game {
     this.playerLight.shadow.bias = -0.004; this.playerLight.shadow.normalBias = 0.03;
     // The 4 nearest torches light the room (8 on Ultra; the extra 4 are only in the scene on Ultra).
     this.torchLights = [];
-    for (let i = 0; i < 8; i++) { const l = new THREE.PointLight(0xff8a3a, 0, 14, 1.6); if (i < 4) this.scene.add(l); this.torchLights.push(l); }
+    for (let i = 0; i < 8; i++) { const l = new THREE.PointLight(0xff7d2c, 0, 15, 1.5); if (i < 4) this.scene.add(l); this.torchLights.push(l); }
 
     // Glow (bloom) on fire, magic, eyes and projectiles. Turned off on the Low graphics setting.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 0.82);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    const out = new OutputPass();
+    grade(out);
+    this.composer.addPass(out);
+    this.motes = motes(); this.scene.add(this.motes);
     this.quality = loadQuality();
     this.applyQuality();
 
@@ -199,7 +204,7 @@ export class Game {
     this.resize();
   }
 
-  // Ultra on top of High: real shadows, smoothed edges, metal reflections, 8 torch lights, sharper textures.
+  // High adds glow, metal reflections and drifting dust. Ultra adds real shadows, smoothed edges, 8 torch lights and sharper textures.
   applyQuality() {
     const ultra = this.quality === "ultra";
     if (this.fx) this.fx.magic.scale = this.quality === "low" ? 0.45 : 1;
@@ -208,15 +213,17 @@ export class Game {
       // Materials compiled without shadows need rebuilding to pick them up (and the other way round).
       this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     }
+    this.motes.visible = this.quality !== "low";
     this.playerLight.castShadow = ultra;
     this.torchLights.forEach((l, i) => { if (i >= 4) { if (ultra) this.scene.add(l); else this.scene.remove(l); } });
-    if (ultra && !this.envMap) {
+    const shine = this.quality !== "low";
+    if (shine && !this.envMap) {
       const pm = new THREE.PMREMGenerator(this.renderer);
       this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture;
       pm.dispose();
     }
     // Reflections only on metal (armor, blades, gates), so the stone keeps its dark dungeon look.
-    setMetalEnv(ultra ? this.envMap : null);
+    setMetalEnv(shine ? this.envMap : null);
     this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) applyMetalEnv(m); });
     // Anti-aliasing: the glow pass draws off-screen, so smooth edges have to be turned on there.
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
@@ -701,6 +708,7 @@ export class Game {
   updateLights() {
     const p = this.player.pos;
     this.playerLight.position.set(p.x, 5, p.z + 1);
+    this.motes.material.uniforms.uAt.value.set(p.x, 0, p.z); this.motes.material.uniforms.uPx.value = this.renderer.getPixelRatio();
     // Point the torch lights at the nearest torches: 4 normally, all 8 on Ultra (the extra 4 are only in the scene there).
     const nLights = this.quality === "ultra" ? 8 : 4;
     if ((this.lightTick = (this.lightTick || 0) + 1) % 15 === 0 || !this.torchSorted || this.torchSorted.n !== nLights) {
@@ -711,7 +719,7 @@ export class Game {
       const t = this.torchSorted[i];
       if (!t) { l.intensity = 0; return; }
       l.position.copy(t); l.position.y = 2.3;
-      l.intensity = 22 + Math.sin(this.time * 11 + i * 2) * 4;
+      l.intensity = 27 + Math.sin(this.time * 11 + i * 2) * 3 + Math.sin(this.time * 6.3 + i * 5) * 4;
     });
   }
 
