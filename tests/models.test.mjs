@@ -19,6 +19,9 @@ assert.ok(!floor1.includes("player_mage"), "other heroes stay unloaded");
 assert.ok(!floor1.includes("boss_emberking"), "later bosses stay unloaded");
 assert.ok(floor1.length < all.length, `floor 1 loads ${floor1.length} of ${all.length} models`);
 
+assert.ok(!floor1.some((k) => k.startsWith("miniboss_") || k.startsWith("summon_") || k === "bonehound"), "minibosses and unused summons wait until they appear");
+assert.ok(keysForFloor(1, "samurai", { weapon: { summon: "bonehound" }, armor: null }).includes("bonehound"), "summons on your gear are ready");
+
 const floor4 = keysForFloor(4, "ranger");
 assert.ok(floor4.includes("player_ranger"));
 assert.ok(floor4.includes("wolf"));

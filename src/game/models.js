@@ -4,7 +4,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SHARED, disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
-import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER } from "../data/enemies.js";
+import { MOBS, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
 import { Motion, Ragdoll, readModel } from "./motion.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
@@ -81,9 +81,9 @@ export function keysForHero(classId) {
   return classId ? [`player_${classId}`] : [];
 }
 
-// Selected hero plus the enemies, minibosses, boss, trader and summons that can
-// appear on this floor. Other GLBs stay unloaded until a later floor needs them.
-export function keysForFloor(floor, classId) {
+// Selected hero plus the enemies, boss and trader that can appear on this floor, and the summons
+// the hero's gear calls. Anything else (this floor's miniboss, a summon found later) loads itself when it appears.
+export function keysForFloor(floor, classId, equipment = {}) {
   const keys = new Set(keysForHero(classId));
   keys.add("trader");
   keys.add("stalker");
@@ -91,14 +91,10 @@ export function keysForFloor(floor, classId) {
   for (const [id, m] of Object.entries(MOBS)) {
     if ((m.minFloor || 1) <= n) keys.add(m.model || id);
   }
-  for (const m of Object.values(MINIBOSSES)) {
-    keys.add(m.model);
-    if (m.base) keys.add(MOBS[m.base]?.model || m.base);
-  }
   const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
   const boss = BOSSES[BOSS_ORDER[bossIdx]];
   if (boss?.model) keys.add(boss.model);
-  for (const id of Object.keys(SUMMONS)) keys.add(id);
+  for (const item of Object.values(equipment)) if (SUMMONS[item?.summon]) keys.add(item.summon);
   if (classId === "ranger") keys.add("wolf");
   if (classId === "deathknight") keys.add("ghoul");
   if (classId === "jester") keys.add("player_jester");
