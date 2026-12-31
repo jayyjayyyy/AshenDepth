@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { share, disposeObject } from "./dispose.js";
 import { Magic } from "./magic.js";
+import { warnMesh } from "./warn.js";
 
 // Short-lived visual effects: slash arcs, shockwaves, warning circles, sparks, embers.
 export class Fx {
@@ -225,35 +226,40 @@ export class Fx {
     this.add(ring, life, (it, k) => { ring.material.opacity = 0.65 * k; });
   }
 
-  // Red (or colored) warning circle that fills up until the hit lands.
-  telegraph(pos, radius, duration, color = 0xff3020) {
-    const g = new THREE.Group();
-    const edge = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
-    const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false }));
-    edge.rotation.x = fill.rotation.x = -Math.PI / 2;
-    g.add(edge, fill); g.position.set(pos.x, 0.06, pos.z); g.scale.setScalar(radius);
-    this.add(g, duration, (it, k) => { fill.scale.setScalar(1 - k); });
+  // A danger zone (see warn.js) that fills up until the hit lands.
+  _warn(mesh, pos, duration, { yaw = 0, rise = null } = {}) {
+    const g = new THREE.Group(), all = [mesh, ...(rise ? [rise] : [])];
+    g.add(...all); g.position.set(pos.x, 0.08, pos.z); g.rotation.y = yaw;
+    this.add(g, duration, (it, k) => {
+      for (const m of all) { m.material.uniforms.uK.value = 1 - k; m.material.uniforms.uA.value = Math.min(1, (it.max - it.life) * 14); }
+    });
     return g;
+  }
+
+  // foe false: the player's own spell, marked with a rune circle.
+  telegraph(pos, radius, duration, color = 0xff3020, { foe = true } = {}) {
+    const o = { w: radius, foe, rune: foe ? null : this.maps.rune };
+    // A low curtain of light round the rim, seen over bodies standing in the way.
+    return this._warn(warnMesh("circle", color, o), pos, duration, { rise: this.magic.scale < 1 ? null : warnMesh("wall", color, o) });
   }
 
   // Cone-shaped warning (dragon breath). angle uses the same convention as arc().
   coneTelegraph(pos, angle, range, arcDeg, duration, color = 0xff5a1a) {
-    const arc = THREE.MathUtils.degToRad(arcDeg);
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.5, range, 28, 1, -arc / 2, arc), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = angle; m.position.set(pos.x, 0.07, pos.z);
-    this.add(m, duration, (it, k) => { m.material.opacity = 0.18 + 0.3 * (1 - k); });
-    return m;
+    return this._warn(warnMesh("cone", color, { w: range, arc: THREE.MathUtils.degToRad(arcDeg / 2) }), pos, duration, { yaw: angle + Math.PI / 2 });
   }
 
   // Warning strip for charges: from pos along (dx, dz).
   lineTelegraph(pos, dx, dz, length, width, duration, color = 0xff3020) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
-    const g = new THREE.Group(); g.add(m);
-    m.rotation.set(-Math.PI / 2, 0, 0); m.position.z = length / 2;
-    g.rotation.y = Math.atan2(dx, dz);
-    g.position.set(pos.x, 0.07, pos.z);
-    this.add(g, duration, (it, k) => { m.material.opacity = 0.2 + 0.25 * (1 - k); });
-    return g;
+    const m = warnMesh("line", color, { w: width / 2, l: length / 2 });
+    m.position.z = length / 2;
+    return this._warn(m, pos, duration, { yaw: Math.atan2(dx, dz) });
+  }
+
+  // Ground that keeps hurting for a while: poison, fire, a storm of blades. follow: moves with this position.
+  pool(pos, radius, duration, color, follow = null) {
+    const m = warnMesh("pool", color, { w: radius }), u = m.material.uniforms;
+    m.position.set(pos.x, 0.07, pos.z);
+    this.add(m, duration, (it) => { if (follow) m.position.set(follow.x, 0.07, follow.z); u.uA.value = Math.min(1, (it.max - it.life) * 8, it.life * 4); });
   }
 
   sparks(pos, color, n = 8, speed = 6) {
