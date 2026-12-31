@@ -27,6 +27,7 @@ import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.
 import { Level, TILE } from "./world.js";
 import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
 import { Fx } from "./fx.js";
+import { ELEMENTS, SPELLS, castPoint } from "./magic.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
 import { Hazards } from "./hazards.js";
@@ -53,13 +54,13 @@ const ALLIES = {
   ghoul: { speed: 6, dmg: 0.32, height: 1.6, color: 0x6ad8ff, hpPct: 0.25 },
   // From the Summon item trait (armor and accessories).
   bonehound: { speed: 7.5, dmg: 0.28, height: 1.1, color: 0xe8dcc0, hpPct: 0.4 },
-  emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1 },
+  emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1, el: "fire" },
   sentinel: { speed: 4.4, dmg: 0.16, height: 1.6, color: 0xb8aa98, hpPct: 1.1, taunt: 7 },
   gravemoth: { speed: 6.5, dmg: 0.12, height: 0.9, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
   // shot: status its projectiles apply. atkCd: seconds between melee hits (default 0.7).
-  frostsprite: { speed: 6.5, dmg: 0.2, height: 1.0, color: 0x9ae8ff, hpPct: 0.25, ranged: 8, shootCd: 1.2, shot: { slow: 2 } },
+  frostsprite: { speed: 6.5, dmg: 0.2, height: 1.0, color: 0x9ae8ff, hpPct: 0.25, ranged: 8, shootCd: 1.2, shot: { slow: 2 }, el: "frost" },
   spectralblade: { speed: 8, dmg: 0.17, height: 1.7, color: 0xc8b8ff, hpPct: 0.3, atkCd: 0.4 },
-  miretoad: { speed: 5, dmg: 0.13, height: 0.75, color: 0x8aff5a, hpPct: 0.45, ranged: 6, shootCd: 1.5, shot: { poison: 3 } },
+  miretoad: { speed: 5, dmg: 0.13, height: 0.75, color: 0x8aff5a, hpPct: 0.45, ranged: 6, shootCd: 1.5, shot: { poison: 3 }, el: "venom" },
   // Legendary summons (4% of items). Big and much stronger.
   // dmgTaken: multiplier on damage it takes (above 1 = lower defense).
   // breath: fire cone that hits everything in front and sets it burning. cleave: extra enemies hit
@@ -67,7 +68,7 @@ const ALLIES = {
   // breath.burn: seconds the fire keeps burning (its own damage over time, separate from poison).
   dragon: { speed: 7, dmg: 0.5, height: 2.3, r: 0.75, color: 0xff6a2a, hpPct: 0.95, breath: { range: 6, arc: 75, cd: 2.0, burn: 4 } },
   cerberus: { speed: 8, dmg: 0.34, height: 1.95, r: 0.72, color: 0xff4a2a, hpPct: 1.05, atkCd: 0.6, cleave: { n: 2, radius: 2.6 } },
-  kingcobra: { speed: 6, dmg: 0.38, height: 2.05, r: 0.66, color: 0xb8ff3a, hpPct: 0.65, dmgTaken: 1.15, ranged: 7, shootCd: 1.3, shot: { poison: 5, slow: 1.5 }, bite: { stun: 0.9, cd: 3.5, mult: 1.6, poison: 5 } },
+  kingcobra: { speed: 6, dmg: 0.38, height: 2.05, r: 0.66, color: 0xb8ff3a, hpPct: 0.65, dmgTaken: 1.15, ranged: 7, shootCd: 1.3, shot: { poison: 5, slow: 1.5 }, el: "venom", bite: { stun: 0.9, cd: 3.5, mult: 1.6, poison: 5 } },
 };
 const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
 const MAX_WOLVES = 4;      // Ranger: most wolves out at once (they have no timer)
@@ -132,6 +133,7 @@ export class Game {
     this.applyQuality();
 
     this.fx = new Fx(this.scene);
+    this.fx.magic.scale = this.quality === "low" ? 0.45 : 1;
     this.input = { x: 0, z: 0, attack: false };
     this.paused = true;
     this.time = 0;
@@ -200,6 +202,7 @@ export class Game {
   // Ultra on top of High: real shadows, smoothed edges, metal reflections, 8 torch lights, sharper textures.
   applyQuality() {
     const ultra = this.quality === "ultra";
+    if (this.fx) this.fx.magic.scale = this.quality === "low" ? 0.45 : 1;
     if (this.renderer.shadowMap.enabled !== ultra) {
       this.renderer.shadowMap.enabled = ultra;
       // Materials compiled without shadows need rebuilding to pick them up (and the other way round).
@@ -1275,6 +1278,21 @@ export class Game {
       sfx.variation(clip?.type, null, { fallback: synth, rate: clip?.rate });
     };
     const impact = IMPACT_SFX[id];
+    // Spells gather in the hand during the wind-up, then leave it with a whoosh.
+    const el = SPELLS[id];
+    const spell = el && effects.find((e) => e.type === "proj" || e.type === "aoe" || e.type === "chain");
+    let hand = null;
+    if (spell) {
+      const size = spell.type === "proj" ? (spell.size || 0.3) * (big ? 1.25 : 1) : big ? 0.42 : 0.34;
+      const at = (v) => (p.dead ? null : castPoint(p.avatar, v));
+      this.fx.magic.charge(at, el, spell.at === "self" && spell.delay ? spell.delay : wind, size);
+      this.later(wind, () => {
+        if (p.dead) return;
+        hand = castPoint(p.avatar);
+        this.fx.magic.release(hand, dir, el, size);
+        sfx.variation("whoosh", null, { vol: big ? 0.6 : 0.4, rate: ELEMENTS[el].pitch * rand(0.95, 1.05), fallback: "whoosh" });
+      });
+    }
     for (const e of effects) {
       if (e.type !== "melee" && e.type !== "random") castSound(e.type);
       switch (e.type) {
@@ -1313,7 +1331,7 @@ export class Game {
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
             this.later(wind, () => {
               if (p.dead) return;
-              this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, status: { ...e, juice: true, big }, sfx: impact });
+              this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
             });
           }
           break;
@@ -1322,7 +1340,7 @@ export class Game {
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
           const delay = (e.delay || 0) + (e.delay ? 0 : wind);
-          this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: { ...e, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
+          this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, el, status: { ...e, el, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
           break;
         }
         case "dash": {
@@ -1376,8 +1394,8 @@ export class Game {
             let target = tgt && dist2(tgt.pos, p.pos) <= e.range ? tgt : null;
             for (let j = 0; j <= e.jumps && target; j++) {
               hit.add(target); pts.push(target.pos.clone());
-              this.hitEnemy(target, dmg, { stun: e.stun, from, juice: true, big, color: e.color });
-              this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
+              this.hitEnemy(target, dmg, { stun: e.stun, from, juice: true, big, color: e.color, el });
+              if (!el) this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
               from = target.pos; dmg *= e.falloff;
               let next = null, bd = e.jump;
               for (const en of this.enemies) {
@@ -1730,13 +1748,15 @@ export class Game {
       if (e.shield <= 0) { e.shield = 0; e.stun = Math.max(e.stun, 1); this.ui.floater(e.pos, "Shield broken!", "info", e.def.height); this.fx.ring(e.pos, 1.6, 0x6ab4ff, 0.3); }
     } else e.hp -= dmg;
     e.aggro = true; e.asleep = false;
-    e.avatar.flash(crit ? 0xffe060 : 0xffffff);
+    const el = o.el || (o.burn ? "fire" : null);
+    e.hitEl = el; // what the last blow was made of: magic kills burn to ash
+    e.avatar.flash(crit && !el ? 0xffe060 : 0xffffff, el ? 0.08 : 0.12, el ? 0.75 : 1.2);
     // The body folds around the blow, harder the more health it took.
     const hitFrom = o.from || this.player.pos;
     e.lastBlow = { x: e.pos.x - hitFrom.x, z: e.pos.z - hitFrom.z, big: !!o.big || crit };
     e.avatar.hit(e.lastBlow.x, e.lastBlow.z, Math.min(1.2, 0.35 + (dmg / e.maxHp) * 1.1 + (e.lastBlow.big ? 0.25 : 0)));
     sfx.variation("hit_impact", e.pos, { pitch: (e.kind === "mob" ? 1 : 0.8) * (0.9 + Math.random() * 0.2), gap: crit ? 0.06 : 0.05, fallback: crit ? "crit" : "hit" });
-    this.ui.floater(e.pos, Math.round(dmg) + (crit ? "!" : ""), crit ? "crit" : "dmg", e.def.height);
+    this.ui.floater(e.pos, Math.round(dmg), crit ? "crit" : "dmg", e.def.height, el && ELEMENTS[el].num);
     const resist = e.kind === "boss" ? 0.3 : e.kind === "mini" ? 0.5 : 1;
     if (o.stun) e.stun = Math.max(e.stun, o.stun * resist);
     if (o.root) e.root = Math.max(e.root, o.root * resist);
@@ -1762,6 +1782,7 @@ export class Game {
       const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
       this.level.move(e.pos, (dx / l) * o.knock, (dz / l) * o.knock, e.r);
     }
+    if (el) this.magicHit(e, el, o, hitFrom, crit);
     if (o.juice && !o.ally) this.landBlow(e, o);
     // Hitting one member of a group wakes up its friends.
     if (e.kind === "mob") for (const o2 of this.enemies) if (!o2.asleep && dist2(o2.pos, e.pos) < 7) o2.aggro = true;
@@ -1769,15 +1790,30 @@ export class Game {
     if (e.hp <= 0 && !e.dying) this.killEnemy(e);
   }
 
+  // A spell connects: sparks out through the far side, a boom, and the element clings to them.
+  // Looks only. Damage over time is e.burn / e.poison.
+  magicHit(e, el, o, from, crit) {
+    let dx = o.dx ?? e.pos.x - from.x, dz = o.dz ?? e.pos.z - from.z;
+    const l = Math.hypot(dx, dz);
+    if (l < 0.05) { const a = Math.random() * Math.PI * 2; dx = Math.cos(a); dz = Math.sin(a); } else { dx /= l; dz /= l; }
+    const y = o.proj ? 1.15 : Math.min(1.6, e.avatar.height * 0.5);
+    const soft = o.ally || o.boomed || !o.juice || (o.ticks || 1) > 1;
+    this.fx.magic.burst(e.pos.x - dx * e.r * 0.5, y, e.pos.z - dz * e.r * 0.5, dx, dz, el, !!o.big || crit, soft ? 0.6 : 1);
+    if (!o.boomed && !o.burn) sfx.play(ELEMENTS[el].boom, e.pos, { vol: soft ? 0.45 : o.big ? 1 : 0.75, pitch: (o.big ? 0.85 : 1) * rand(0.94, 1.06), gap: 0.07 });
+    e.cling = { el, t: 1.6 };
+  }
+
   // The moment a hero's attack connects: flash, sparks, a shove, a short freeze and a shake.
   // One freeze per swing, so a six-hit flurry doesn't lock the phone.
   landBlow(e, o) {
     const color = o.color || 0xffe2c4;
     const big = !!o.big;
-    // A hot tint, not a white-out: the impact disc is the bright flash, the body stays readable.
-    e.avatar.flash(color, big ? 0.16 : 0.12, big ? 0.7 : 0.5);
-    this.fx.impact(e.pos, color, big);
-    this.fx.sparks(V(e.pos.x, e.pos.z), color, big ? 11 : 7, big ? 8 : 6);
+    if (!o.el) { // spells have their own burst (magicHit)
+      // A hot tint, not a white-out: the impact disc is the bright flash, the body stays readable.
+      e.avatar.flash(color, big ? 0.16 : 0.12, big ? 0.7 : 0.5);
+      this.fx.impact(e.pos, color, big);
+      this.fx.sparks(V(e.pos.x, e.pos.z), color, big ? 11 : 7, big ? 8 : 6);
+    }
     if (e.kind !== "boss" && o.from) {
       const base = o.knock != null ? o.knock : (big ? 1.7 : 1.05);
       const knock = base * (e.kind === "mini" ? 0.4 : 1);
@@ -1850,7 +1886,7 @@ export class Game {
   // Traps hurt monsters too (no crits, no XP bonus, but a kill still counts).
   trapHurtEnemy(e, dmg) {
     if (e.dying || e.asleep) return;
-    e.hp -= dmg; e.aggro = true;
+    e.hp -= dmg; e.aggro = true; e.hitEl = null;
     e.avatar.flash(0xff7040);
     this.ui.floater(e.pos, Math.round(dmg), "dmg", e.def.height);
     if (e.hp <= 0) this.killEnemy(e);
@@ -2033,7 +2069,11 @@ export class Game {
     const boss = e.kind === "boss", heavy = boss ? 0.45 : e.kind === "mini" ? 0.6 : 1;
     e.avatar.lift = e.liftY || 0;
     e.avatar.die(blowPush(e.lastBlow, (e.lastBlow?.big ? 6 : 4.2) * heavy), (x, z) => this.level?.isWall(x, z));
-    this.corpses.push({ avatar: e.avatar, t: boss ? 5 : e.kind === "mini" ? 3 : 2 });
+    // Killed by magic: the body chars and burns away to ash instead of fading.
+    const burn = e.hitEl ? (boss ? 2.6 : e.kind === "mini" ? 1.8 : 1.15) : 0;
+    e.avatar.glow(0, 0);
+    if (burn) e.avatar.burnAway(e.hitEl);
+    this.corpses.push({ avatar: e.avatar, t: burn ? burn + 0.2 : boss ? 5 : e.kind === "mini" ? 3 : 2, burn, el: e.hitEl });
     // Big fights leave a few bodies at most, so phones keep up.
     const max = this.quality === "low" ? 4 : 8;
     while (this.corpses.length > max) this.corpses.shift().avatar.dispose();
@@ -2045,7 +2085,11 @@ export class Game {
       c.t -= dt;
       if (c.t <= 0) { c.avatar.dispose(); return false; }
       c.avatar.update(dt, false);
-      if (c.t < 0.6) c.avatar.fadeOut(c.t / 0.6);
+      if (c.burn) {
+        const k = 1 - Math.min(1, c.t / c.burn); // the first 0.2s is the fall
+        c.avatar.setBurn(k);
+        if (k < 0.92) this.fx.magic.ashes(c.avatar, c.el, k ? 1 : 0.3, dt);
+      } else if (c.t < 0.6) c.avatar.fadeOut(c.t / 0.6);
       return true;
     });
   }
@@ -2160,9 +2204,15 @@ export class Game {
       if (e.burn > 0) {
         e.burn -= dt; e.hp -= e.burnDps * dt; e.burnTick = (e.burnTick || 0) + dt;
         if (e.burnTick > 0.35) { e.burnTick = 0; e.avatar.flash(0xff7a1a, 0.08); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 2, 2); }
-        if (e.hp <= 0) { this.killEnemy(e); continue; }
+        if (!(e.cling?.el === "fire" && e.cling.t > 0.8)) e.cling = { el: "fire", t: 0.8 };
+        if (e.hp <= 0) { e.hitEl = "fire"; this.killEnemy(e); continue; }
       }
-      if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; e.poisonTick = (e.poisonTick || 0) + dt; if (e.poisonTick > 0.5) { e.poisonTick = 0; e.avatar.flash(0x5aff3a, 0.08); } if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.cling) {
+        const c = e.cling, k = Math.max(0, (c.t -= dt) / 1.6);
+        e.avatar.glow(ELEMENTS[c.el].mid, k);
+        if (k > 0) this.fx.magic.cling(e.avatar, c.el, k, dt); else e.cling = null;
+      }
+      if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; e.poisonTick = (e.poisonTick || 0) + dt; if (e.poisonTick > 0.5) { e.poisonTick = 0; e.avatar.flash(0x5aff3a, 0.08); } if (e.hp <= 0) { e.hitEl = null; this.killEnemy(e); continue; } }
       if (e.down > 0) { this.updateDowned(e, dt); continue; }
       const regen = this.asc.enemyRegen;
       if (regen && e.hp < e.maxHp && this.time - (e.hitT ?? -99) > 4) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * regen * dt);
@@ -2298,10 +2348,13 @@ export class Game {
         const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z;
         this.level.move(e.pos, (dx / d) * speed * dt, (dz / d) * speed * dt, e.r);
       }
+      // The bolt gathers in its hand just before it fires (the timing of the shot is unchanged).
+      if (e.cd <= 0.4 && !e.charging) { e.charging = true; this.fx.magic.charge((v) => (e.dying ? null : castPoint(e.avatar, v)), "death", e.cd, 0.3); }
       if (e.cd <= 0) {
+        e.charging = false;
         e.cd = def.cd; e.avatar.attack("attack", 0.2); mobSwing(e, "cast", "arcane");
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
-        this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: dx / d, dz: dz / d, speed: 10, range: 14, dmg: e.atk, size: 0.35, color: 0x6aff8a });
+        this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: dx / d, dz: dz / d, speed: 10, range: 14, dmg: e.atk, size: 0.35, color: 0x6aff8a, el: "death", hand: castPoint(e.avatar) });
       }
       return d < def.keep - 1.5;
     }
@@ -2515,7 +2568,7 @@ export class Game {
       case "nova_wind": {
         e.t -= dt;
         if (e.t <= 0) {
-          this.fx.ring(e.pos, 7.5, e.frost ? 0x9ae8ff : 0x8a5aff, 0.5);
+          this.fx.ring(e.pos, 7.5, e.frost ? 0x9ae8ff : 0x8a5aff, 0.5); this.fx.magic.blast(e.pos, 7.5, e.frost ? "frost" : "arcane");
           bossSound(e.frost ? "frost_nova" : "nova", e);
           if (dist2(e.pos, p.pos) < 7.5) {
             this.hurtPlayer(e.atk * 1.4, e);
@@ -2627,23 +2680,24 @@ export class Game {
           const windup = 0.55, a0 = aim();
           e.avatar.attack("skill", windup, "volley");
           this.fx.lineTelegraph(e.pos, Math.cos(a0), Math.sin(a0), 12, 0.9, windup, 0xb070ff);
+          this.chargeFoe(e, "arcane", windup, 0.55);
           this.later(windup, () => {
             if (e.dying) return;
             bossSound("volley", e);
             const n = e.enraged ? 10 : 8, base = aim();
-            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * 0.8, size: 0.55, color: 0xb070ff }); }
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * 0.8, size: 0.55, color: 0xb070ff, el: "arcane" }); }
           });
         } else {
           e.avatar.attack("skill", 0.2, "volley");
           bossSound("volley", e);
           const base = aim();
-          for (let i = -1; i <= 1; i++) { const a = base + i * 0.14; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 15, dmg: e.atk * 0.8, size: 0.45, color: 0xff6a2a }); }
+          for (let i = -1; i <= 1; i++) { const a = base + i * 0.14; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 15, dmg: e.atk * 0.8, size: 0.45, color: 0xff6a2a, el: "fire" }); }
         }
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); bossSound("nova_wind", e); break;
-      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "frost_nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); bossSound("nova_wind", e); break;
+      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); this.chargeFoe(e, "arcane", 1.3, 0.6); bossSound("nova_wind", e); break;
+      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "frost_nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); this.chargeFoe(e, "frost", 1.3, 0.6); bossSound("nova_wind", e); break;
       case "hook": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
@@ -2677,7 +2731,7 @@ export class Game {
       case "spit": {
         e.avatar.attack("attack", 0.2, "spit"); bossSound("spit", e);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 2 : 1;
-        for (let i = -k; i <= k; i++) { const a = base + i * 0.17; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 11.5, range: 16, dmg: e.atk * 0.75, size: 0.5, color: 0x9aff4a }); }
+        for (let i = -k; i <= k; i++) { const a = base + i * 0.17; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 11.5, range: 16, dmg: e.atk * 0.75, size: 0.5, color: 0x9aff4a, el: "venom" }); }
         e.state = "chase"; e.actionCd = pace;
         break;
       }
@@ -2770,6 +2824,9 @@ export class Game {
     return best;
   }
 
+  // A boss gathers a spell while it winds up.
+  chargeFoe(e, el, dur, size) { this.fx.magic.charge((v) => (e.dying ? null : castPoint(e.avatar, v)), el, dur, size); }
+
   // Non-melee enemies drawn in by a taunt: close in and hit the sentinel with their own attack.
   tauntedAI(e, dt, speed) {
     const def = e.def, a = e.taunted, td = dist2(e.pos, a.pos);
@@ -2786,7 +2843,7 @@ export class Game {
     } else if (ranged) {
       e.avatar.attack("attack", 0.2);
       if (def.ai === "caster") mobSwing(e, "cast", "arcane"); else mobSwing(e, "shoot", "bow");
-      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890 });
+      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890, el: def.ai === "caster" ? "death" : undefined });
     } else {
       // Stalker and anything else: a plain strike.
       e.avatar.attack("attack", 0.3); mobSwing(e, "attack", "swing");
@@ -2891,7 +2948,7 @@ export class Game {
         if (clipFor(w.kind)?.type !== "bite") mobSwing(w, "attack", "shot");
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
         const mouth = w.avatar.mouth();
-        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: w.shot || {} });
+        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, el: w.el, status: { ...w.shot, el: w.el } });
       } else if (target && w.cd <= 0) {
         w.cd = w.atkCd || 0.7; w.avatar.attack();
         mobSwing(w, "attack", "swing");
@@ -2912,11 +2969,12 @@ export class Game {
   // ================= projectiles, zones, traps =================
   spawnProjectile(o) {
     if (o.owner === "enemy" && !o.src) o.src = this.acting;
-    const mesh = this.fx.projectileMesh(o.color, o.size);
+    // Spells are drawn as particles (magic.js); everything else is a plain glowing ball.
+    const mesh = o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     const y = o.y || 1.1;
     mesh.position.set(pos.x, y, pos.z);
-    this.projectiles.push({ ...o, pos, y, mesh, left: o.range, hit: new Set() });
+    this.projectiles.push({ ...o, pos, y, mesh, start: pos.clone(), at: pos.clone(), left: o.range, hit: new Set() });
   }
 
   updateProjectiles(dt) {
@@ -2934,7 +2992,7 @@ export class Game {
           if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
             pr.hit.add(e);
             if (pr.radius) { done = true; break; }
-            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally, ally: pr.ally });
+            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally, ally: pr.ally, dx: pr.dx, dz: pr.dz });
             if (!pr.pierce) { done = true; break; }
           }
         }
@@ -2945,18 +3003,24 @@ export class Game {
       }
       if (done) {
         if (pr.radius && pr.owner === "player") {
-          sfx.play(pr.sfx || "explosion", pr.pos);
-          this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
-          if (pr.status?.juice) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
-          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true });
+          sfx.play(pr.sfx || (pr.el ? ELEMENTS[pr.el].boom : "explosion"), pr.pos);
+          this.fx.ring(pr.pos, pr.radius, pr.color, 0.35);
+          if (pr.el) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.7); this.fx.magic.blast(pr.pos, pr.radius, pr.el); }
+          else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
+          if (pr.status?.juice && !pr.el) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
+          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true, boomed: true });
+        } else if (pr.el) {
+          // Fizzles against a wall, or lands on you.
+          if (!pr.hit.size) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.6); if (pr.left > 0) sfx.play(ELEMENTS[pr.el].boom, pr.pos, { vol: 0.4, gap: 0.09 }); }
         } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
         disposeObject(pr.mesh);
         this.projectiles.splice(i, 1);
-      }
+      } else if (pr.el) this.fx.magic.flight(pr, dt);
     }
   }
 
   spawnZone(z) {
+    if (z.el && z.status?.crater) this.fx.magic.fall(z.pos, z.delay, z.el, z.radius * 0.2);
     if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.owner === "player" ? z.color : 0xff3020);
     // Lingering enemy hazards (poison pools) stay visible on the ground while they hurt.
     if (z.owner === "enemy" && (z.ticks || 1) > 1) this.later(z.delay || 0, () => this.fx.telegraph(z.pos, z.radius, z.ticks * (z.interval || 0.3), z.color));
@@ -2974,11 +3038,15 @@ export class Game {
       z.t -= dt;
       if (z.t > 0) continue;
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
+      if (z.el) {
+        this.fx.magic.blast(z.pos, z.radius, z.el, (z.ticks || 1) > 1 ? 0.45 : 1);
+        if (!z.sfx && !z.linger && !z.boomed) { z.boomed = true; sfx.play(ELEMENTS[z.el].boom, z.pos, { vol: 0.8 }); }
+      }
       if (z.status?.crater) { this.fx.sparks(V(z.pos.x, z.pos.z), z.color, 18, 9); this.shake = Math.max(this.shake || 0, 0.28); }
       if (z.sfx) sfx.play(z.sfx, z.pos);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
       if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg, z.src); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
-      else { this.tryHitCrack(z.pos, z.radius); for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos }); }
+      else { this.tryHitCrack(z.pos, z.radius); for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos, boomed: true }); }
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
     }

@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
-import { SHARED, disposeObject } from "./dispose.js";
+import { SHARED, share, disposeObject } from "./dispose.js";
+import { burnMaterials } from "./magic.js";
 import { textures } from "./textures.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
@@ -1681,14 +1682,32 @@ export class Avatar {
     this.updateFlash(dt);
   }
 
+  // The glow left on a body by a spell. k: 1 fresh, 0 gone.
+  glow(color, k) { this.glowK = k; if (k > 0) (this.glowC ||= new THREE.Color()).set(color); }
+
+  // Start charring this body away; setBurn(0..1) moves it along.
+  burnAway(el) { this.burnU = burnMaterials(this.materials.map((s) => s.m), el, share); }
+  setBurn(k) { if (this.burnU) { this.burnU.uBurn.value = k; this.shadow.visible = k < 0.6; } }
+
   updateFlash(dt) {
     if (this.flashT > 0) {
       this.flashT -= dt;
-      const on = this.flashT > 0;
-      for (const s of this.materials) {
-        if (on) { s.m.emissive.set(this.flashColor); s.m.emissiveIntensity = this.flashI || 1.2; }
-        else { s.m.emissive.copy(s.e); s.m.emissiveIntensity = s.ei; }
+      if (this.flashT > 0) {
+        for (const s of this.materials) { s.m.emissive.set(this.flashColor); s.m.emissiveIntensity = this.flashI || 1.2; }
+        this.lit = true;
+        return;
       }
+    }
+    if (this.glowK > 0) {
+      const g = this.glowK * (0.13 + Math.sin(this.time * 23) * 0.03); // flickers like a coal
+      for (const s of this.materials) {
+        s.m.emissive.setRGB(s.e.r * s.ei + this.glowC.r * g, s.e.g * s.ei + this.glowC.g * g, s.e.b * s.ei + this.glowC.b * g, THREE.ColorManagement.workingColorSpace);
+        s.m.emissiveIntensity = 1;
+      }
+      this.lit = true;
+    } else if (this.lit) {
+      for (const s of this.materials) { s.m.emissive.copy(s.e); s.m.emissiveIntensity = s.ei; }
+      this.lit = false;
     }
   }
 

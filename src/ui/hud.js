@@ -267,7 +267,7 @@ export class Hud {
       f.t += dt;
       this.v.set(f.x, f.y + f.t * 1.6, f.z).project(game.camera);
       const x = ((this.v.x + 1) / 2) * innerWidth, y = ((1 - this.v.y) / 2) * innerHeight;
-      f.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      f.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${(1 + (f.pop - 1) * Math.max(0, 1 - f.t / 0.16) ** 2).toFixed(2)})`;
       f.el.style.opacity = Math.min(1, 2.4 - f.t * 2.4).toFixed(2);
       if (f.t > 1) { f.el.remove(); this.floaters.splice(i, 1); }
     }
@@ -371,12 +371,15 @@ export class Hud {
   }
 
   // ---------------- called by the game ----------------
-  floater(pos, text, cls = "dmg", height = 1.8) {
+  // color: tints a spell's damage. Numbers land big and snap to size; crits are larger and say so.
+  floater(pos, text, cls = "dmg", height = 1.8, color = "") {
     if (this.floaters.length > 40) { const f = this.floaters.shift(); f.el.remove(); }
     const el = document.createElement("div");
-    el.className = `fl ${cls}`; el.textContent = text; el.style.opacity = "0";
+    el.className = `fl ${cls}`; el.textContent = text; el.style.opacity = "0"; if (color) el.style.color = color;
+    const hit = typeof text === "number";
+    if (hit && cls === "crit") { const s = document.createElement("small"); s.textContent = "CRIT!"; el.prepend(s); }
     $("#floaters").appendChild(el);
-    this.floaters.push({ el, x: pos.x + (Math.random() - 0.5) * 0.6, y: height + 0.2, z: pos.z, t: 0 });
+    this.floaters.push({ el, x: pos.x + (Math.random() - 0.5) * 0.6, y: height + 0.2, z: pos.z, t: 0, pop: !hit ? 1 : cls === "crit" ? 2.1 : 1.5 });
   }
 
   banner(title, sub = "") {
