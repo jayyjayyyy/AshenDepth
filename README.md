@@ -216,6 +216,10 @@ Models are scaled to the right height automatically. Animation clips are picked 
 
 Attack clips are sped up or slowed down so the blow lands exactly when the hit happens in the game (or when a boss's red warning ends), and they play in place. Attacking while running plays the attack on the upper body and keeps the legs running.
 
+### Natural movement
+
+`src/game/motion.js` adds body movement on top of the clips for every model, so new Meshy models get it with no setup: planted feet that don't slide, walking or running by speed, leaning into turns, shoulders twisting against hips, crouching before big moves and landing with bent knees, swings that reach for their target, smooth switches between moves, bending from hits, and going limp on death. The leg, arm and ragdoll parts need Meshy's standard bone names (`Hips`, `LeftUpLeg`, `LeftFoot`, ...); other creatures get the rest. Tails, ears and capes only trail behind if they have their own bones.
+
 ### Adding attack animations from Meshy
 
 Animate your rigged character in Meshy (Animation library or Text to Motion), download the GLB, then copy the clips into the game's model with:
@@ -239,6 +243,7 @@ src/game/game.js          combat, enemy AI, boss patterns, loot, floors
 src/game/progression.js   XP, levels, stats, skill points, equipping
 src/game/runmods.js       floor curses, bonfire kindling, ash meter, boss souls, Ashmonger, daily dungeon
 src/game/models.js        stand-in models + GLB loading
+src/game/motion.js        natural movement on top of the clips, ragdolls
 src/game/world.js         3D level, collision, pathfinding, gates, teleporter, bonfire
 src/ui/hud.js             on-screen controls, bars, minimap
 src/ui/menus.js           title, class select, skills, gear, trader, death screens
