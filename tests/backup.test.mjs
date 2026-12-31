@@ -23,4 +23,9 @@ assert.equal(S.readBackup(code.slice(0, -4)).ok, false);
 const before = to.getItem("ashen-depths-save-v1");
 assert.equal(S.importBackup(code.slice(0, 60), to).ok, false);
 assert.equal(to.getItem("ashen-depths-save-v1"), before, "a broken code changes nothing");
+
+const full = mk({ "ashen-depths-save-v1": "my run", "ashen-depths-feats-v1": "my feats" });
+const set = full.setItem; full.setItem = (k, v) => { if (k.includes("codex")) throw new Error("quota"); set(k, v); };
+assert.equal(S.importBackup(code, full).ok, false);
+assert.deepEqual([...full._m], [["ashen-depths-save-v1", "my run"], ["ashen-depths-feats-v1", "my feats"]], "a full phone keeps its old save");
 console.log("backup tests passed");

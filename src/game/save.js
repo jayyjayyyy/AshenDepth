@@ -72,10 +72,15 @@ export function importBackup(code, store = localStorage) {
   const r = readBackup(code);
   if (!r.ok) return r;
   const old = [];
-  for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.startsWith(PREFIX)) old.push(k); }
+  for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.startsWith(PREFIX)) old.push([k, store.getItem(k)]); }
   try {
-    old.forEach((k) => store.removeItem(k));
+    old.forEach(([k]) => store.removeItem(k));
     r.keys.forEach((k) => store.setItem(k, r.data[k]));
-  } catch { return { ok: false, why: "This device wouldn't save the backup. Free up some space and try again." }; }
+  } catch {
+    // Put the old save back. It fitted before, once the half-written backup is out of the way.
+    r.keys.forEach((k) => store.removeItem(k));
+    old.forEach(([k, v]) => store.setItem(k, v));
+    return { ok: false, why: "This device wouldn't save the backup. Free up some space and try again." };
+  }
   return r;
 }
