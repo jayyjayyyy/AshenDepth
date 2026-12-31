@@ -25,7 +25,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: ios
+  group: ios-${{ github.ref }}  # a pull request must not cancel the build of main
   cancel-in-progress: true
 
 jobs:

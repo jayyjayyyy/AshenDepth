@@ -118,3 +118,41 @@ test("every model file loads", async ({ page }) => {
   });
   expect(bad).toEqual([]);
 });
+
+// Screens that once ran off a sideways phone or covered their own list.
+test("death screen fits without scrolling", async ({ page }) => {
+  await openGame(page);
+  await start(page, "mage");
+  await page.evaluate(() => {
+    Object.assign(window.__game.char.run, { killer: "Skeleton Knight", time: 3725, kills: 212, minis: 4, bosses: 3, bestStreak: 41, dmgDealt: 48210, dmgTaken: 3120, biggestHit: 812, gold: 2210, embers: 388, potions: 9, secrets: 2, shrines: 3, trials: 1 });
+    window.__menus.openDeath(window.__game);
+  });
+  await expect(page.locator(".killer")).toContainText("Skeleton Knight");
+  for (const part of [".death h1", "[data-act=title]", ".run-summary"]) await expect(page.locator(part)).toBeInViewport({ ratio: 1 });
+});
+
+test("gear: compare, go back, equip", async ({ page }) => {
+  await openGame(page);
+  await start(page, "mage");
+  await page.evaluate(() => {
+    const c = window.__game.char, ring = (id, stats, more) => ({ id, slot: "accessory", rarity: "rare", name: id, stats, value: 50, floor: 1, ...more });
+    c.equipment.accessory = ring("old", { atk: 3 });
+    c.inventory = [ring("up", { atk: 5 }), ring("down", { atk: 1 }), ring("trade", { atk: 1, hp: 20 })];
+    window.__menus.openPause("gear");
+  });
+  const item = (id) => page.locator(`[data-item="${id}"]`);
+  await expect(item("up").locator(".arrow")).toHaveText("▲");
+  await expect(item("down").locator(".arrow")).toHaveText("▼");
+  await expect(item("trade").locator(".arrow")).toHaveCount(0);
+  await item("up").click();
+  await expect(page.locator(".side")).toContainText("old");
+  await expect(page.locator(".side .better")).toContainText("+2 ATK");
+  await item("up").click();                                   // tap again: back to the overview
+  await expect(page.locator(".stat-chips")).toBeVisible();
+  await item("up").click();
+  await page.locator("[data-act=equip]").click();
+  expect(await page.evaluate(() => window.__game.char.equipment.accessory.id)).toBe("up");
+  // Losing a summon isn't "better", whatever the numbers say.
+  await page.evaluate(() => { const c = window.__game.char; c.equipment.accessory.summon = "bonehound"; c.inventory[0].stats = { atk: 99 }; window.__menus.openPause("gear"); });
+  await expect(page.locator("[data-item]").first().locator(".arrow")).toHaveCount(0);
+});
