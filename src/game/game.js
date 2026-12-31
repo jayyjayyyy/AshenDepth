@@ -277,7 +277,7 @@ export class Game {
     this.clearFloor();
     this.char.floor = n;
     this.floor = n;
-    ensureModels(keysForFloor(n, this.char.classId)).catch(() => {});
+    ensureModels(keysForFloor(n, this.char.classId, this.char.equipment)).catch(() => {});
     if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); this.sanctumFloors = sanctumFloors(this.runSeed); }
     const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
     this.map = map;
@@ -535,15 +535,16 @@ export class Game {
   queueBasic() { this.basicBuffer = 0.25; }
   queueAbility(id) { if (!this.useAbility(id)) { const left = this.player?.cds[id] || 0; if (left > 0 && left < 0.35) { this.abilityBuffer = { id, t: 0.35 }; return true; } return false; } return true; }
 
-  // If Ultra or High graphics can't keep up on this phone, step down once (and say so).
+  // If the graphics can't keep up on this phone, step down, Ultra to High to Low (and say so).
+  // Going back up in the menu afterwards is respected.
   watchFrameRate(dt) {
-    if (this.quality === "low" || this.paused || !this.level || this.autoLowered) { this.slowFrames = 0; this.frameSamples = 0; return; }
+    if (this.quality === "low" || this.paused || !this.level || (this.autoLowered && this.autoLowered !== this.quality)) { this.slowFrames = 0; this.frameSamples = 0; return; }
     this.frameSamples = (this.frameSamples || 0) + 1;
     this.slowFrames = (this.slowFrames || 0) + (dt > 1 / 40 ? 1 : 0);
     if (this.frameSamples >= 240) {
       if (this.slowFrames > 150 && this.time > 6) {
-        this.autoLowered = true;
         const down = this.quality === "ultra" ? "high" : "low";
+        this.autoLowered = down;
         this.setQuality(down);
         this.ui.toast(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Character)`);
       }
