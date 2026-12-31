@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { CLASS_ORDER } from "../../src/data/classes.js";
 
@@ -107,15 +108,15 @@ for (const floor of [5, 9, 16]) {
 
 test("every model file loads", async ({ page }) => {
   await openGame(page);
-  const bad = await page.evaluate(async () => {
+  const bad = await page.evaluate(async (props) => {
     const m = await (await fetch("models/manifest.json")).json(), out = [];
-    for (const f of new Set([...Object.values(m.models), ...Object.values(m.weapons)])) {
+    for (const f of new Set([...Object.values(m.models), ...Object.values(m.weapons), ...props.map((n) => `props/${n}`)])) {
       const r = await fetch(`models/${f}`);
       const head = new Uint8Array((await r.arrayBuffer()).slice(0, 4));
       if (!r.ok || String.fromCharCode(...head) !== "glTF") out.push(f);
     }
     return out;
-  });
+  }, readdirSync("public/models/props"));
   expect(bad).toEqual([]);
 });
 

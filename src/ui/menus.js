@@ -1,13 +1,9 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
-import { abilitySvg, gearSvg, potionSvg } from "./icons.js";
+import { abilityIcon as icon, gearIcon, potionIcon } from "./icons.js";
 
 // Skill tree: each path glows in its stat's color, with a rune for the stat.
 const STAT_COLOR = { hp: "#ff4a4a", mp: "#4a9bff", atk: "#ff8a2a", def: "#a8c0dc", crit: "#ffd24a", speed: "#3fe0b8", lifesteal: "#e0204a", cdr: "#b48cff" };
-// Ability art reuses SVG gradient ids; give each copy in the menu its own so it takes its own color.
-let svgN = 0;
-const own = (svg) => { const t = `m${++svgN}`; return svg.replace(/id="([^"]+)"/g, `id="$1-${t}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${t})`); };
-const icon = (id) => own(abilitySvg(id));
 const STAT_GLYPH = { hp: "♥", mp: "✧", atk: "⚔", def: "⛉", crit: "✶", speed: "»", lifesteal: "♦", cdr: "⟳" };
 import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
 import { SHRINES, OFFERINGS, shrineDef } from "../data/shrines.js";
@@ -401,7 +397,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><span class="tile">${own(gearSvg(it))}</span><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · ${it.attuned ? `attuned to the ${esc(CLASSES[it.attuned]?.name || it.attuned)}: always boosts its strengths` : "any class"} · sells for ${mythicEmbers(it)} ✹</div>` : ""}${this.setLine(it)}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><span class="tile">${gearIcon(it)}</span><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · ${it.attuned ? `attuned to the ${esc(CLASSES[it.attuned]?.name || it.attuned)}: always boosts its strengths` : "any class"} · sells for ${mythicEmbers(it)} ✹</div>` : ""}${this.setLine(it)}</div>${extra}</button>`;
   }
 
   // "◈ Ashen Knight set 2/3" on an item, and the full bonus list for the detail box.
@@ -484,7 +480,7 @@ export class Menus {
   openTrader(game, tab = "buy", shady = false) {
     const ch = game.char, T = shady ? game.shady : game.trader, stock = T.stock;
     const pp = (p) => Math.round(p.price * difficulty(ch.difficulty).potionPrice * ascensionMods(ch.ascension).tradePrice);
-    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < pp(p) ? "disabled" : ""}><span class="bi ${k}">${own(potionSvg(k))}</span>${p.name} <span class="gold">${pp(p)}g</span><small>have ${ch.potions[k]}</small></button>`).join("");
+    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < pp(p) ? "disabled" : ""}><span class="bi ${k}">${potionIcon(k)}</span>${p.name} <span class="gold">${pp(p)}g</span><small>have ${ch.potions[k]}</small></button>`).join("");
     const deal = shady && T.deal;
     if (!shady && tab === "buy" && this.lastTraderOpen !== T) { this.lastTraderOpen = T; T.line = traderLine({ secretSeen: getFlag("secretSeen"), lowHp: ch.hp < computeStats(ch).hp * 0.3, embers: ch.embers || 0, floor: game.floor, relics: (ch.relics || []).length, gold: ch.gold, ngPlus: false }); }
     const top = shady
