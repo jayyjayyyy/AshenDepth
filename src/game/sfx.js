@@ -281,6 +281,16 @@ const R = {
   solved: (s) => { R.chime(s, [523, 659, 784, 1047, 1319], 0.09); s.osc("sine", 131, 131, 1.2, 0.12, { shape: "bell", detune: 6, voices: 3 }); },
   // Heavy wooden lid creaking open, then coins spilling.
   chest_open: (s) => { s.voice(95, 160, "er", "er", 0.5, 0.07, { size: 0.6, rough: 1, breath: 0, vib: [14, 0.05] }); s.modal(180, "wood", 0.25, 0.25, { at: 0.42 }); R.coins(s, 12, 0.45); },
+  // Moments between fights.
+  level_up: (s) => { R.chime(s, [392, 523, 659, 784, 1047], 0.08); s.modal(196, "bell", 1.6, 0.12); },
+  victory: (s) => { s.impact({ f: 65, vol: 0.5, bright: 0.2, body: 0.8 }); for (const f of [196, 294, 392]) s.modal(f, "bell", 2.4, 0.1, { at: 0.25 }); R.chime(s, [784, 988, 1175], 0.12); },
+  fallen: (s) => { s.modal(98, "bell", 3, 0.2); s.osc("sine", 147, 98, 1.8, 0.12, { shape: "perc", detune: 10, voices: 2 }); },
+  gate: (s) => { s.impact({ f: 55, vol: 0.9, bright: 0.4, body: 0.6 }); s.modal(150, "steel", 0.9, 0.25); R.rattle(s, 6, 0.12); },
+  potion: (s) => { s.modal(620, "glass", 0.12, 0.12); R.bubble(s, 6, 0.14); },
+  pickup: (s) => { s.modal(1400, "steel", 0.25, 0.06); R.chime(s, [784, 1175], 0.05); },
+  loot: (s) => R.chime(s, [659, 880, 1109, 1319, 1760], 0.06),
+  coin: (s) => R.coins(s, 5),
+  ember: (s) => { s.noise(0.5, 0.25, { shape: "bell", color: "brown", type: "lowpass", f0: 900, f1: 2600 }); s.crackle(0.6, 0.3, { f: 2600 }); },
   ambush: (s) => { for (let i = 0; i < 3; i++) s.impact({ f: 70, vol: 0.7, at: i * 0.22, bright: 0.1, body: 0.4 }); R.growl(s, 80, 0.9, 0.25, 2); },
 };
 
