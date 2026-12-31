@@ -7,7 +7,8 @@ import { Game } from "./game/game.js";
 import { Hud } from "./ui/hud.js";
 import { Menus } from "./ui/menus.js";
 import { GamepadInput } from "./ui/gamepad.js";
-import { loadModels, ensureModels, keysForHero } from "./game/models.js";
+import { loadModels, ensureModels, keysForHero, Avatar } from "./game/models.js";
+import { CLOTH } from "./game/cloth.js";
 import { learn, equipItem } from "./game/progression.js";
 import { unlockAll } from "./game/feats.js";
 import { loadSave } from "./game/save.js";
@@ -46,6 +47,7 @@ window.__menus = menus;
 window.__learn = learn;
 window.__equip = equipItem;
 window.__unlockAll = unlockAll; // testing: unlock every hero
+window.__cloth = { keys: Object.keys(CLOTH), make: async (k) => { await ensureModels([k]); const a = new Avatar(k, 1.8), n = a.cloth?.panels.length || 0; a.dispose(); return n; } };
 
 // Web version: cache the game so it works offline and can be installed to the home screen.
 // (The Android app already has everything built in, so it skips this.)

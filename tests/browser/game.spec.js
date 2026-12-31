@@ -220,3 +220,46 @@ test("upright phone: a boss fight's bars and buttons don't cover each other", as
   }
   expect(apart(act, pop)).toBe(true);
 });
+
+test("cloth: capes swing, settle, and never stretch or break", async ({ page }) => {
+  await openGame(page);
+  await start(page, "deathknight");
+  const r = await page.evaluate(() => {
+    const g = window.__game, a = g.player.avatar, c = a.cloth, dt = 1 / 60;
+    g.paused = true; // drive it by hand
+    const look = () => {
+      let drift = 0, stretch = 0, lag = 0, n = 0, ok = true;
+      for (const S of c.panels) {
+        for (let j = 0; j < S.n; j++) if (S.bone[j]) {
+          const d = Math.hypot(S.x[j * 3] - S.goal[j * 3], S.x[j * 3 + 1] - S.goal[j * 3 + 1], S.x[j * 3 + 2] - S.goal[j * 3 + 2]);
+          ok &&= Number.isFinite(d) && Number.isFinite(S.bone[j].quaternion.w); drift = Math.max(drift, d / a.height);
+          if (j % S.p.rows === S.p.rows - 1) { lag += (a.root.position.z - S.x[j * 3 + 2]) / a.height; n++; } // how far the hem trails him
+        }
+        for (const [p, q, len] of S.links) stretch = Math.max(stretch, Math.hypot(S.x[p * 3] - S.x[q * 3], S.x[p * 3 + 1] - S.x[q * 3 + 1], S.x[p * 3 + 2] - S.x[q * 3 + 2]) / (len * c.size()));
+      }
+      return { drift, stretch, lag: lag / n, ok };
+    };
+    const go = (n, v, step = dt) => { for (let i = 0; i < n; i++) { a.root.position.z += v * step; a.update(step, v !== 0); } return look(); };
+    a.root.rotation.y = 0; go(120, 0); const still = look(), run = go(40, 6), stop = go(6, 0), rest = go(240, 0);
+    const slow = go(60, 6, 0.1);           // a very slow phone
+    a.root.position.x += 9; go(1, 0); const blink = look(); // teleport
+    return { still, run, stop, rest, slow, blink, panels: c.panels.length };
+  });
+  test.info().annotations.push({ type: "cloth", description: JSON.stringify(r) });
+  for (const k of ["still", "run", "stop", "rest", "slow", "blink"]) expect(r[k].ok, k).toBe(true);
+  expect(r.run.lag).toBeGreaterThan(r.still.lag + 0.05);  // it streams behind
+  expect(r.stop.lag).toBeLessThan(r.run.lag - 0.1);       // swings on when he stops
+  expect(r.rest.drift).toBeLessThan(0.35);                // and hangs near him again
+  expect(r.run.stretch).toBeLessThan(2);
+  expect(r.blink.drift).toBeLessThan(0.1);                // no streak across the room
+});
+
+test("every character with cloth gets it", async ({ page }) => {
+  await openGame(page);
+  const missing = await page.evaluate(async () => {
+    const out = [], { keys, make } = window.__cloth;
+    for (const k of keys) if (!(await make(k))) out.push(k);
+    return out;
+  });
+  expect(missing).toEqual([]);
+});
