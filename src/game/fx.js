@@ -257,6 +257,33 @@ export class Fx {
     }
   }
 
+  // Solid chunks that burst out of `spots`, fall, bounce off the floor and walls, and come to rest.
+  // One draw call however many there are. isWall(x, z) says where the walls are.
+  rubble(spots, color, n, isWall, { size = 0.3, speed = 4, height = 2.6, metal = 0, life = 4 } = {}) {
+    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color, roughness: metal ? 0.4 : 0.95, metalness: metal, flatShading: true }), n);
+    mesh.frustumCulled = false; // the chunks spread far from the mesh's own centre
+    const at = new THREE.Object3D(), r = () => Math.random() - 0.5;
+    const bits = Array.from({ length: n }, (_, i) => {
+      const s = spots[i % spots.length], a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7);
+      return { x: s.x + r() * 0.8, y: 0.3 + Math.random() * height, z: s.z + r() * 0.8, vx: Math.cos(a) * v, vy: Math.random() * speed * 0.7, vz: Math.sin(a) * v, size: size * (0.4 + Math.random() * 0.6), rx: r() * 6, rz: r() * 6, sx: r() * 14, sz: r() * 14 };
+    });
+    this.add(mesh, life, (it, k, dt) => {
+      bits.forEach((b, i) => {
+        const rest = b.size * 0.6;
+        b.vy -= 18 * dt; b.y += b.vy * dt;
+        if (isWall(b.x + b.vx * dt, b.z)) b.vx *= -0.4; else b.x += b.vx * dt;
+        if (isWall(b.x, b.z + b.vz * dt)) b.vz *= -0.4; else b.z += b.vz * dt;
+        if (b.y < rest) { b.y = rest; b.vy = b.vy < -1.5 ? -b.vy * 0.35 : 0; b.vx *= 0.6; b.vz *= 0.6; b.sx *= 0.5; b.sz *= 0.5; }
+        b.rx += b.sx * dt; b.rz += b.sz * dt;
+        at.position.set(b.x, b.y, b.z); at.rotation.set(b.rx, 0, b.rz);
+        at.scale.set(1, 0.7, 0.85).multiplyScalar(b.size * Math.min(1, k * 5)); // shrinks away at the end
+        at.updateMatrix(); mesh.setMatrixAt(i, at.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+    return bits;
+  }
+
   // Soft round sprite. Shared, so disposing a spark does not throw the texture away.
   softMap() {
     if (this._soft) return this._soft;

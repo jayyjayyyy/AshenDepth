@@ -885,9 +885,15 @@ export class Game {
     if (res === "broken") this.crackOpened();
   }
 
+  // Falling chunks of whatever just broke. Half as many on Low graphics.
+  rubble(spots, color, n, o) {
+    this.fx.rubble(spots, color, this.quality === "low" ? n >> 1 : n, (x, z) => this.level?.isWall(x, z), o);
+  }
+
   crackOpened() {
     const sr = this.map.crack.room, center = this.level.tileCenter(sr.cx, sr.cy);
     this.shake = 0.35;
+    this.rubble(this.map.crack.plug.map((t) => this.level.tileCenter(t.x, t.y)), 0x8a7a6c, 36);
     this.fx.ring(center, 3, 0xffd040, 0.8);
     this.ui.banner("Secret room!", "The wall crumbles to reveal a hidden chamber");
     if (this.char.run) this.char.run.secrets++;
@@ -2288,8 +2294,8 @@ export class Game {
   chase(e, dt, speed, d) {
     const p = this.player;
     let dir = null;
-    if (d < 9 && this.level.lineOfSight(e.pos, p.pos)) { const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z; dir = { x: dx / d, z: dz / d }; }
-    else dir = this.level.flowDir(e.pos);
+    if (d < 9 && this.level.canWalk(e.pos, p.pos, e.r)) { const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z; dir = { x: dx / d, z: dz / d }; }
+    else dir = this.level.flowDir(e.pos, e.r);
     if (!dir) return false;
     this.level.move(e.pos, dir.x * speed * dt, dir.z * speed * dt, e.r);
     return true;
@@ -2477,6 +2483,7 @@ export class Game {
         e.defn *= 0.4; e.speed *= 1.25;
         for (const m of e.avatar.materials) { m.e.set(0x8a1a0a); m.ei = Math.max(m.ei, 0.5); }
         this.fx.sparks(V(e.pos.x, e.pos.z), 0xc0c8d8, 40, 12); this.fx.ring(e.pos, 4, 0xff5a2a, 0.6);
+        this.rubble([e.pos.clone()], 0x8a92a0, 24, { size: 0.26, speed: 7, height: 3, metal: 0.8 });
         this.ui.banner("Armor shattered!", `${e.name} is exposed and furious`);
       }
     }
@@ -2662,6 +2669,7 @@ export class Game {
   // Iron Warden at half health: the chains snap. No more pulls; it leaps onto you instead.
   breakWardenChains(e) {
     e.chainsBroken = true;
+    this.rubble([e.pos.clone()], 0x6a6e78, 20, { size: 0.18, speed: 7, height: 2.5, metal: 0.8 });
     if (e.state === "pull_wind") e.state = "chase";
     e.phasePatterns = ["leap", "slam", "charge", "leap", "melee"];
     e.patternIdx = 0; e.actionCd = 0.8;
@@ -2877,7 +2885,7 @@ export class Game {
     for (const a of this.allies) {
       if (a.life <= 0) continue;
       const d = dist2(a.pos, e.pos);
-      if (d < (a.taunt || near) && d < bd) { bd = d; best = a; }
+      if (d < (a.taunt || near) && d < bd && this.level.lineOfSight(e.pos, a.pos)) { bd = d; best = a; }
     }
     return best;
   }
@@ -2924,7 +2932,7 @@ export class Game {
         if (far > ALLY_LEASH * 1.6 || w.lostT > 1.5) this.recallAlly(w);
       }
       let target = null, bd = 11;
-      for (const e of this.enemies) { if (e.dying || e.asleep) continue; const d = dist2(e.pos, w.pos); if (d < bd) { bd = d; target = e; } }
+      for (const e of this.enemies) { if (e.dying || e.asleep) continue; const d = dist2(e.pos, w.pos); if (d < bd && this.level.lineOfSight(w.pos, e.pos)) { bd = d; target = e; } }
       let moving = false;
       const goal = target ? target.pos : p.pos;
       const d = dist2(goal, w.pos);
@@ -2959,9 +2967,10 @@ export class Game {
           this.hitEnemy(e, st.atk * w.dmg, { ally: true, burn: b.burn });
         }
       } else if (d > stop) {
-        const dx = (goal.x - w.pos.x) / d, dz = (goal.z - w.pos.z) / d;
-        this.level.move(w.pos, dx * w.speed * dt, dz * w.speed * dt, w.r);
-        w.avatar.root.rotation.y = Math.atan2(dx, dz); moving = true;
+        // Round corners to follow you, instead of walking into the wall between you.
+        const dir = (!this.level.canWalk(w.pos, goal, w.r) && this.level.flowDir(w.pos, w.r)) || { x: (goal.x - w.pos.x) / d, z: (goal.z - w.pos.z) / d };
+        this.level.move(w.pos, dir.x * w.speed * dt, dir.z * w.speed * dt, w.r);
+        w.avatar.root.rotation.y = Math.atan2(dir.x, dir.z); moving = true;
       } else if (target && w.cd <= 0 && shoot) {
         w.cd = w.shootCd; w.avatar.attack();
         if (clipFor(w.kind)?.type !== "bite") mobSwing(w, "attack", "shot");
