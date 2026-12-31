@@ -6,6 +6,7 @@ import { SHARED, disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { MOBS, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
+import { Motion, Ragdoll, readModel } from "./motion.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
 // Characters are built-in stand-in models until a real model is listed in
@@ -1091,7 +1092,6 @@ function anchorFloorY(model) {
 }
 
 // ---------- attack clips ----------
-const FADE = 0.12; // seconds to blend between clips
 const ATTACK_SPEED = [0.5, 2.2]; // enemies: how much an attack clip may be slowed or sped to land on time
 const MAX_RECOVER = 0.45; // seconds of follow-through shown after a blow lands
 // Heroes: keep the wind-up. The old cap (2.2x, seeked to the strike) played only a blur.
@@ -1192,9 +1192,11 @@ function prepareClips(gltf, model) {
     run,
     walk: find(all, "walk") || run,
     legsRun: run && legs.size ? split(run, true, `${run.name}_legs`) : null,
+    legsWalk: null,
     attacks: {},
     alias: {}, // a clip's own name → "attack"/"skill" when it is also one of those
   };
+  if (anim.walk && anim.walk !== run && legs.size) anim.legsWalk = split(anim.walk, true, `${anim.walk.name}_legs`);
   if (attack) anim.alias[attack.name.toLowerCase()] = "attack";
   if (skill) anim.alias[skill.name.toLowerCase()] = "skill";
   // Attack_old is the previous attack, kept in the file for reference only.
@@ -1218,6 +1220,9 @@ export class Avatar {
     this.swingT = 0; this.flashT = 0; this.time = Math.random() * 10; this.walk = 0;
     this.materials = [];
     this.golden = golden; this.tint = tint;
+    this.motion = new Motion(this); // natural movement on top of the clips (motion.js)
+    this.detail = true; // false = too far away to see: play the clips only
+    this.aim = null; // who this character is fighting: { pos, r, h }
     const gltf = glbCache[key];
     if (gltf && heldReady(key)) this.useGlb(gltf);
     else {
@@ -1245,6 +1250,7 @@ export class Avatar {
     const h = Math.max(0.2, bb.max.y - Math.min(0, bb.min.y));
     this.body.scale.setScalar(this.height / h);
     this.root.add(this.body);
+    this.motion.bind(this.body);
   }
 
   finishLook() {
@@ -1295,6 +1301,7 @@ export class Avatar {
     this.mixer = new THREE.AnimationMixer(model);
     const anim = prepareClips(gltf, model);
     this.anim = anim;
+    const gait = readModel(gltf, model, anim);
     // Every clip keeps running and is shown by its weight, so switching between them is a smooth blend.
     this.acts = {};
     const add = (name, clip, speed = 1) => {
@@ -1306,7 +1313,9 @@ export class Avatar {
     // No idle clip (Meshy rigs only come with Walking/Running): hold the first frame of the walk.
     add("idle", anim.idle || (anim.walk && anim.walk.clone()), anim.idle ? 1 : 0);
     add("run", anim.run);
+    add("walk", anim.walk !== anim.run ? anim.walk : null);
     add("legs", anim.legsRun);
+    add("legsWalk", anim.legsWalk);
     for (const [kind, a] of Object.entries(anim.attacks)) {
       add(kind, a.full);
       add(`${kind}_up`, a.upper);
@@ -1346,6 +1355,7 @@ export class Avatar {
       this.hover = GLB_HOVER[this.key] || 0;
     }
     model.position.y = this._floorY + this.height * this.hover;
+    this.motion.bind(model, gait);
     this.attachGlbWeapons(model);
   }
 
@@ -1356,6 +1366,7 @@ export class Avatar {
     const spec = heldByKey[this.key];
     if (!spec?.length) return;
     model.updateMatrixWorld(true);
+    const held = [];
     for (const item of spec) {
       const src = weaponCache[item.weapon];
       const hand = model.getObjectByName(item.bone);
@@ -1381,7 +1392,10 @@ export class Avatar {
       });
       w.userData.tip = tip;
       hand.add(w);
+      held.push({ node: w, bone: item.bone, weapon: item.weapon, tip });
     }
+    this.motion.bindWeapons(held);
+    this.ranged = held.some((x) => /bow|staff/.test(x.weapon));
   }
 
   // World position of the Head bone, for breath and venom that stay as code effects.
@@ -1403,6 +1417,7 @@ export class Avatar {
     hitIn = Math.max(0.05, hitIn);
     const hero = style === "hero";
     const big = hero && kind === "skill";
+    this.motion.inertialize(hero ? 0.14 : Math.min(0.2, Math.max(0.08, hitIn * 0.6)));
     const A = this.anim?.attacks;
     const named = A && (A[move] ? move : A[this.anim.alias[move]] ? this.anim.alias[move] : null);
     let clip = !A ? null : named || (A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null);
@@ -1416,6 +1431,7 @@ export class Avatar {
       this.swingDelay = Math.max(0, hitIn - 0.12);
       if (!this.swingDelay) this.swingT = 0.3;
       if (hero) this.lunge = { t: 0, dur: 0.36, strike: 0.16, dist: big ? 0.7 : 0.45, pitch: big ? 0.26 : 0.16 };
+      this.motion.attack({ strikeIn: hitIn, end: hitIn + 0.2, big: kind === "skill", ranged: this.ranged, aim: 0 });
       return { strikeIn: hitIn, dur: 0.4, big };
     }
     const { full, strike } = A[clip];
@@ -1445,46 +1461,67 @@ export class Avatar {
       a.reset(); a.timeScale = speed; a.time = start; a.startAt(this.mixer.time + delay); a.play();
     }
     this.atk = { kind: clip, t: 0, end, strikeIn, fullBody: hero };
-    // Heroes snap into the wind-up. Enemies blend faster on short tells.
-    this.atkFade = hero ? 0.05 : Math.min(FADE, hitIn * 0.6);
-    if (hero) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: big ? 0.78 : 0.5, pitch: big ? 0.3 : 0.18 };
+    const reach = this.closeGap(hero, big, move === "attack");
+    if (hero) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: reach.dist, pitch: big ? 0.3 : 0.18 };
+    else if (reach.dist > 0.05) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: reach.dist, pitch: 0 };
+    this.motion.attack({ strikeIn, end, big: kind === "skill", ranged: this.ranged, aim: reach.aim });
     return { strikeIn, dur: end, big, clip: full.name };
   }
 
-  // Blend clips by weight toward what the character is doing now.
+  // Motion warping: size the lunge to the space between this character and its target, and tip
+  // the swing toward the target's height. Only the drawing moves; hits are still decided in game.js.
+  closeGap(hero, big, basic) {
+    const base = hero ? (big ? 0.78 : 0.5) : 0, A = this.aim;
+    if (!A || this.ranged) return { dist: base, aim: 0 };
+    const p = this.root.position, d = Math.hypot(A.pos.x - p.x, A.pos.z - p.z);
+    if (d > (hero ? 5 : 3.4 + this.height * 0.4)) return { dist: base, aim: 0 };
+    const arm = this.height * 0.42; // arm plus a bit of blade
+    const gap = d - (A.r || 0.5) - arm - (hero ? (big ? 0.72 : 0.42) : 0); // heroes also step in (game.js)
+    const dist = hero ? THREE.MathUtils.clamp(gap, base * 0.4, 1.15) : basic ? THREE.MathUtils.clamp(gap, 0, 0.8) : 0;
+    const aim = Math.atan2(this.height * 0.7 - (A.h || 1.8) * VISUAL_SCALE * 0.55, Math.max(1, d)) * 0.45;
+    return { dist, aim: THREE.MathUtils.clamp(aim, -0.22, 0.3) };
+  }
+
+  // Pick the clips for what the character is doing now. Every switch is smoothed by
+  // inertialization (motion.js), so the clips themselves change over at once.
   blend(dt, moving) {
-    const A = this.acts, W = this.weights;
+    const A = this.acts, W = this.weights, M = this.motion;
     if (this.atk && (this.atk.t += dt) >= this.atk.end) this.atk = null;
-    // Hero swings stay at full weight through the strike. Fading them out early (and swapping
-    // in the run cycle) was hiding the clip.
-    const tail = this.atk?.fullBody ? 0.06 : FADE;
-    const atk = this.atk && this.atk.t < this.atk.end - tail ? this.atk.kind : null;
-    const split = atk && moving && A.legs && A[`${atk}_up`] && !this.atk.fullBody;
+    const atk = this.atk ? this.atk.kind : null;
+    const split = !!(atk && moving && A.legs && A[`${atk}_up`] && !this.atk.fullBody);
+    const doing = atk ? `${atk}${split}` : moving ? "move" : "idle";
+    if (doing !== this.doing) {
+      if (this.doing !== undefined) M.inertialize(this.doing.startsWith("idle") || !atk ? 0.22 : 0.14);
+      this.doing = doing;
+    }
     const target = { idle: !moving && !atk ? 1 : 0, run: moving && !atk ? 1 : 0, legs: split ? 1 : 0 };
     if (atk) { target[atk] = split ? 0 : 1; target[`${atk}_up`] = split ? 1 : 0; }
     // Fall back to the walk/run when there's no idle, and keep something on screen when there's no run.
     if (!A.idle && target.idle) target.run = 1;
     if (!A.run && target.run) target.idle = 1;
-    const fade = atk && this.atk.t < this.atkFade ? this.atkFade : FADE;
+    // Slow movers walk, fast ones run, and in between is a mix of the two.
+    M.striding = moving && (!atk || split);
+    const go = moving ? M.stride(dt) : null;
+    if (go) {
+      if (A.walk) { target.walk = target.run * (1 - M.runK); target.run *= M.runK; A.walk.timeScale = 0; A.walk.time = go.walk; }
+      if (A.legsWalk) { target.legsWalk = target.legs * (1 - M.runK); target.legs *= M.runK; A.legsWalk.timeScale = 0; A.legsWalk.time = go.walk; }
+      if (A.run) { A.run.timeScale = 0; A.run.time = go.run; }
+      if (A.legs) { A.legs.timeScale = 0; A.legs.time = go.run; }
+    } else if (A.legs && A.run) A.legs.time = A.run.time;
     for (const k in A) {
-      const goal = target[k] ?? 0, step = dt / fade;
-      W[k] = goal > W[k] ? Math.min(goal, W[k] + step) : Math.max(goal, W[k] - step);
+      W[k] = target[k] ?? 0;
       A[k].setEffectiveWeight(W[k]);
     }
-    // Keep the legs-only run in step with the full run.
-    if (A.legs && A.run) A.legs.time = A.run.time;
   }
 
   flash(color = 0xffffff, t = 0.12, intensity = 1.2) { this.flashT = t; this.flashColor = color; this.flashI = intensity; }
 
   // Pull back, then step through the strike. The clip itself has no root travel (attacks play
-  // in place), so the lunge is what reads from the overhead camera. Root position is rewritten
-  // from the gameplay position every frame, before update.
+  // in place), so the lunge is what reads from the overhead camera. It moves the body, not the root,
+  // so the gameplay position stays put. motion.restore() puts the body back every frame.
   applyLunge(dt) {
-    if (!this.lunge) {
-      if (this._lungeOn) { this.body.rotation.x = this._restRx || 0; this._lungeOn = false; }
-      return;
-    }
+    this.shadow.position.z = 0;
+    if (!this.lunge) return;
     const L = this.lunge;
     L.t += dt;
     const u = Math.min(1, L.t / L.dur);
@@ -1507,19 +1544,41 @@ export class Avatar {
       z = L.dist * (1 - k);
       pitch = L.pitch * 0.45 * (1 - k);
     }
-    const ry = this.root.rotation.y;
-    this.root.position.x += Math.sin(ry) * z;
-    this.root.position.z += Math.cos(ry) * z;
-    if (this._restRx === undefined) this._restRx = this.body.rotation.x;
-    this.body.rotation.x = this._restRx + pitch;
-    this._lungeOn = true;
-    if (L.t >= L.dur) { this.lunge = null; this.body.rotation.x = this._restRx || 0; this._lungeOn = false; }
+    this.body.position.z += z / this.root.scale.x;
+    this.shadow.position.z = z / this.root.scale.x;
+    this.body.rotation.x += pitch;
+    if (L.t >= L.dur) this.lunge = null;
+  }
+
+  // A blow from the direction (dx, dz) points along. strength ~0.3 for a scratch, 1 for a big hit.
+  hit(dx, dz, strength = 0.5) { this.motion.hit(dx, dz, strength * THREE.MathUtils.clamp(2.6 / this.height, 0.4, 1.1)); }
+
+  // Go limp. push is the velocity the last blow gives the body.
+  die(push, isWall = null) {
+    if (this.rag) return;
+    this.tryUseGlb();
+    this.motion.lift = this.lift || 0;
+    this.rag = new Ragdoll(this, this.motion, push, isWall);
+  }
+
+  // The body's box as it is posed now.
+  bounds() { return modelBounds(this.body, true); }
+
+  // Fade a body away. k = 1 solid, 0 gone.
+  fadeOut(k) {
+    for (const s of this.materials) { s.m.transparent = true; s.m.opacity = Math.min(s.m.opacity, k); }
+    this.shadow.visible = k > 0.5;
   }
 
   update(dt, moving) {
+    if (!(dt > 0)) return;
+    if (this.rag) { this.rag.step(dt); this.updateFlash(dt); return; }
     this.tryUseGlb();
     this.time += dt;
     const t = this.time;
+    this.motion.lift = this.lift || 0;
+    this.motion.restore();
+    this.motion.track(dt, moving);
     if (this.swingDelay > 0 && (this.swingDelay -= dt) <= 0) this.swingT = 0.3;
     if (this.mixer) {
       this.blend(dt, moving);
@@ -1531,7 +1590,7 @@ export class Avatar {
         for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }
       }
       // No attack clip: a quick forward lunge so attacks still read on screen.
-      if (!Object.keys(this.anim.attacks).length) this.body.rotation.x = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
+      if (!Object.keys(this.anim.attacks).length) this.body.rotation.x += this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
     } else if (this.parts) {
       const p = this.parts;
       this.walk += ((moving ? 1 : 0) - this.walk) * Math.min(1, dt * 8);
@@ -1613,7 +1672,12 @@ export class Avatar {
       }
       if (p.puff) { const s = 1 + Math.sin(t * 3.2) * 0.12; p.puff.scale.set(s, s * 0.85, s); }
     }
+    this.motion.apply(dt);
     if (this.swingT > 0) this.swingT -= dt;
+    this.updateFlash(dt);
+  }
+
+  updateFlash(dt) {
     if (this.flashT > 0) {
       this.flashT -= dt;
       const on = this.flashT > 0;

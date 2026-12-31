@@ -91,6 +91,12 @@ const WARDEN_LEAP_R = 4.4;    // Iron Warden phase 2: landing blast radius
 const SIG_CHAIN_CD = 5;       // Wardenchain weapon: seconds between chain drags
 const SIG_SHOCK_EVERY = 6;    // Hollowstone weapon: hits per shockwave
 
+// The velocity a killing blow gives a body.
+function blowPush(b, speed) {
+  const l = Math.hypot(b?.x || 0, b?.z || 0);
+  return l > 0.01 ? { x: (b.x / l) * speed, y: speed * 0.45, z: (b.z / l) * speed } : { x: 0, y: 1, z: 0 };
+}
+
 export class Game {
   constructor(canvas, ui) {
     this.ui = ui;
@@ -365,6 +371,8 @@ export class Game {
   clearFloor() {
     if (!this.level) return;
     for (const e of this.enemies) { e.avatar.dispose(); disposeObject(e.bar); }
+    for (const c of this.corpses || []) c.avatar.dispose();
+    this.corpses = [];
     for (const a of this.allies) a.avatar.dispose();
     for (const pr of this.projectiles) disposeObject(pr.mesh);
     for (const t of this.traps) disposeObject(t.mesh);
@@ -594,7 +602,7 @@ export class Game {
         this.level.move(p.pos, d.dx * d.speed * step, d.dz * d.speed * step, p.r);
         d.t -= dt;
         if (d.mult) for (const e of this.enemies) if (!d.hit.has(e) && dist2(e.pos, p.pos) < e.r + 1.4) { d.hit.add(e); this.hitEnemy(e, st.atk * d.mult * d.pow, { stun: d.stun, from: p.pos }); }
-        if (d.t <= 0) p.dash = null;
+        if (d.t <= 0) { p.dash = null; p.avatar.motion.land(0.7); } // knees soak up the end of a dash
         moving = true;
       } else {
         const len = Math.hypot(this.input.x, this.input.z);
@@ -636,10 +644,11 @@ export class Game {
       this.level.updateFlow(p.pos);
       this.level.reveal(p.pos);
       this.checkRooms();
-    }
+    } else p.avatar.update(dt, false); // the fallen hero's body
 
     sfx.listen(p.pos);
     this.updateEnemies(dt, st);
+    this.updateCorpses(dt);
     this.updateAllies(dt, st);
     this.syncSummons();
     this.updateProjectiles(dt, st);
@@ -1220,6 +1229,7 @@ export class Game {
     // Face the target for a moment (not permanently), so running while attacking stays smooth.
     p.aim = dir;
     if (!this.isMoving()) p.face = dir;
+    p.avatar.aim = tgt ? { pos: tgt.pos, r: tgt.r, h: tgt.def?.height } : null; // the swing reaches for this enemy
     const swing = p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id, "hero") || { strikeIn: basic ? 0.2 : 0.32, dur: 0.5, big: !basic };
     p.aimT = swing.dur;
     // Don't start the next basic until this swing has landed, or the wind-up never shows.
@@ -1722,6 +1732,10 @@ export class Game {
     } else e.hp -= dmg;
     e.aggro = true; e.asleep = false;
     e.avatar.flash(crit ? 0xffe060 : 0xffffff);
+    // The body folds around the blow, harder the more health it took.
+    const hitFrom = o.from || this.player.pos;
+    e.lastBlow = { x: e.pos.x - hitFrom.x, z: e.pos.z - hitFrom.z, big: !!o.big || crit };
+    e.avatar.hit(e.lastBlow.x, e.lastBlow.z, Math.min(1.2, 0.35 + (dmg / e.maxHp) * 1.1 + (e.lastBlow.big ? 0.25 : 0)));
     sfx.variation("hit_impact", e.pos, { pitch: (e.kind === "mob" ? 1 : 0.8) * (0.9 + Math.random() * 0.2), gap: crit ? 0.06 : 0.05, fallback: crit ? "crit" : "hit" });
     this.ui.floater(e.pos, Math.round(dmg) + (crit ? "!" : ""), crit ? "crit" : "dmg", e.def.height);
     const resist = e.kind === "boss" ? 0.3 : e.kind === "mini" ? 0.5 : 1;
@@ -1887,6 +1901,8 @@ export class Game {
       this.ui.banner("Phoenix Ash!", "You rise from the flames");
     }
     p.avatar.flash(0xff2020, 0.15);
+    p.lastBlow = src?.pos ? { x: p.pos.x - src.pos.x, z: p.pos.z - src.pos.z } : { x: -p.face.x, z: -p.face.z };
+    p.avatar.hit(p.lastBlow.x, p.lastBlow.z, Math.min(1.1, 0.35 + (dmg / st.hp) * 2.2));
     this.ui.floater(p.pos, Math.round(dmg), "hurt");
     this.ui.hurt();
     if (p.invisible > 0) p.invisible = 0;
@@ -1906,7 +1922,7 @@ export class Game {
     if (this.daily) this.dailyResult = recordDaily(this.daily, { floor: this.floor, bossKills: this.char.bossKills || 0, kills: this.char.kills }, this.char.classId);
     const lost = (this.char.embers || 0) - (loadSave()?.char.embers || 0);
     if (!this.daily && lost > 0 && loadSave()) saveLostEmbers({ floor: this.floor, amount: lost });
-    p.avatar.root.rotation.x = -Math.PI / 2; p.avatar.root.position.y = 0.3;
+    p.avatar.die(blowPush(p.lastBlow, 3.2), (x, z) => this.level?.isWall(x, z));
     this.timers.push({ t: 1.4, fn: () => this.ui.onDeath(this) });
   }
 
@@ -1926,7 +1942,9 @@ export class Game {
     }
     if (ktl.feast && !this.player?.dead) this.char.hp = Math.min(this.stats.hp, this.char.hp + this.stats.hp * ktl.feast * this.asc.healMul);
     this.fx.sparks(V(e.pos.x, e.pos.z), e.golden ? 0xffd040 : 0xbfb6a8, e.kind === "mob" ? 10 : 30, e.kind === "mob" ? 6 : 10);
-    e.avatar.dispose(); disposeObject(e.bar);
+    if (e.exploded) e.avatar.dispose();
+    else this.dropBody(e);
+    disposeObject(e.bar);
     if (e.weakMesh) disposeObject(e.weakMesh);
     this.enemies = this.enemies.filter((x) => x !== e);
     if (e.kind === "boss") bossSound("boss_die", e, { vol: 1.2 });
@@ -2007,6 +2025,29 @@ export class Game {
       this.fx.ring(pos, R, 0xff6a1a, 0.35); this.fx.sparks(pos, 0xff8a2a, 12, 8);
       if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg);
       this.hurtAlliesNear(pos, R, dmg);
+    });
+  }
+
+  // The body falls where the last blow sends it, lies there a moment, then fades.
+  dropBody(e) {
+    this.corpses ||= [];
+    const boss = e.kind === "boss", heavy = boss ? 0.45 : e.kind === "mini" ? 0.6 : 1;
+    e.avatar.lift = e.liftY || 0;
+    e.avatar.die(blowPush(e.lastBlow, (e.lastBlow?.big ? 6 : 4.2) * heavy), (x, z) => this.level?.isWall(x, z));
+    this.corpses.push({ avatar: e.avatar, t: boss ? 5 : e.kind === "mini" ? 3 : 2 });
+    // Big fights leave a few bodies at most, so phones keep up.
+    const max = this.quality === "low" ? 4 : 8;
+    while (this.corpses.length > max) this.corpses.shift().avatar.dispose();
+  }
+
+  updateCorpses(dt) {
+    if (!this.corpses?.length) return;
+    this.corpses = this.corpses.filter((c) => {
+      c.t -= dt;
+      if (c.t <= 0) { c.avatar.dispose(); return false; }
+      c.avatar.update(dt, false);
+      if (c.t < 0.6) c.avatar.fadeOut(c.t / 0.6);
+      return true;
     });
   }
 
@@ -2160,6 +2201,10 @@ export class Game {
         const foe = this.liveAlly(e.taunted) || (e.kind === "mob" && this.liveAlly(e.ally)) || p;
         e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(foe.pos.x - e.pos.x, foe.pos.z - e.pos.z), Math.min(1, dt * 8));
       }
+      e.avatar.lift = e.liftY || 0;
+      const target = this.liveAlly(e.taunted) || (e.kind === "mob" && this.liveAlly(e.ally)) || p;
+      e.avatar.aim = e.aggro ? { pos: target.pos, r: target.r, h: target === p ? 1.85 : 1.2 } : null;
+      e.avatar.detail = dist2(e.pos, p.pos) < (this.quality === "low" ? 14 : 18);
       e.avatar.update(dt, moving);
       if (e.bar) {
         e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
@@ -2390,9 +2435,9 @@ export class Game {
       }
       case "leaping": {
         e.t -= dt;
-        const k = Math.min(1, 1 - e.t / 0.6), L = e.leap;
+        const k = Math.min(1, 1 - e.t / 0.6), L = e.leap, arc = Math.abs(2 * k - 1);
         e.pos.set(L.from.x + (L.to.x - L.from.x) * k, 0, L.from.z + (L.to.z - L.from.z) * k);
-        e.liftY = Math.sin(k * Math.PI) * 3.2;
+        e.liftY = (1 - arc ** 2.8) * 3.2; // quick up, a float at the top, quick down
         if (e.t <= 0) {
           e.liftY = 0;
           this.fx.ring(e.pos, WARDEN_LEAP_R, 0xffa060, 0.5); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
@@ -2675,6 +2720,7 @@ export class Game {
         e.state = "leap_wind"; e.t = 0.55;
         this.fx.telegraph(to, WARDEN_LEAP_R, 1.15, 0xff5030);
         e.avatar.attack("skill", 1.15, "leap");
+        e.avatar.motion.crouch(1, e.t); // sinks down before it jumps
         bossSound("boss_swing", e);
         break;
       }
