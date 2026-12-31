@@ -302,15 +302,15 @@ export class Menus {
     const relics = (ch.relics || []).map((id) => RELICS[id]).filter(Boolean);
     const pacts = (ch.pacts || []).map((id) => SHRINES[id]).filter(Boolean);
     const q = this.game.quality;
-    return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+    return `<div class="gear-grid char-grid"><div><div class="stats-list">${rows.filter(([, b]) => b !== "None" && b !== 0).map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       ${relics.length ? `<div class="slot-label">Relics</div><ul class="asc-rules">${relics.map((r) => `<li><b>${r.icon} ${esc(r.name)}</b> ${esc(r.desc)}</li>`).join("")}</ul>` : ""}
       ${pacts.length ? `<div class="slot-label">Shrine pacts (until you rest)</div><ul class="asc-rules">${pacts.map((p) => `<li><b>${p.icon} ${esc(p.name)}</b> ${esc(p.deal)}</li>`).join("")}</ul>` : ""}
-      <div class="slot-label">Graphics</div>
+      </div><div><div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "ultra" ? "primary" : ""}" data-gfx="ultra">Ultra (real shadows, sharpest)</button><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <div class="slot-label">Sound effects</div>
       <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}">${n}</button>`).join("")}</div>
       <div class="slot-label">Music & vibration</div>
-      <div class="potion-row"><button class="btn small ${music.settings.music ? "primary" : ""}" data-music="music">Music: ${music.settings.music ? "On" : "Off"}</button><button class="btn small ${music.settings.vibrate ? "primary" : ""}" data-music="vibrate">Vibration: ${music.settings.vibrate ? "On" : "Off"}</button></div>
+      <div class="potion-row"><button class="btn small ${music.settings.music ? "primary" : ""}" data-music="music">Music: ${music.settings.music ? "On" : "Off"}</button><button class="btn small ${music.settings.vibrate ? "primary" : ""}" data-music="vibrate">Vibration: ${music.settings.vibrate ? "On" : "Off"}</button></div></div></div>
       <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities, the gold button for your legendary skill. Keyboard: WASD, Space, 1-3, 4 legendary, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>
       <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>
       ${CURSES[this.game.curse] ? `<p class="empty-note"><b>${esc(CURSES[this.game.curse].name)}:</b> ${esc(curseText(this.game.curse))}</p>` : ""}
@@ -407,25 +407,45 @@ export class Menus {
     }).filter(Boolean).join(" ");
   }
 
+  // ▲ when nothing gets worse, ▼ when nothing gets better, blank when it's a trade-off.
+  arrow(it) {
+    if (!canEquip(this.game.char.classId, it)) return "";
+    const old = this.game.char.equipment[it.slot], cur = old?.stats || {};
+    const extras = (i) => !!(i && (i.summon || i.sig || i.set || i.mythic)); // numbers can't weigh these
+    const d = [...new Set([...Object.keys(it.stats), ...Object.keys(cur)])].map((k) => (it.stats[k] || 0) - (cur[k] || 0)).filter((v) => Math.abs(v) > 0.004);
+    if (!d.length) return "";
+    if (d.every((v) => v > 0) && !extras(old)) return `<span class="arrow better" aria-label="Better than what you're wearing">▲</span>`;
+    if (d.every((v) => v < 0) && !extras(it)) return `<span class="arrow worse" aria-label="Worse than what you're wearing">▼</span>`;
+    return "";
+  }
+
   gearHtml(trading) {
     const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
-    const eq = Object.keys(SLOTS).map((s) => `<div class="slot-label">${SLOTS[s]}</div>${ch.equipment[s] ? this.itemHtml(ch.equipment[s]) + (ch.equipment[s].set ? this.setDetail(ch.equipment[s]) : "") : `<div class="empty-note">Nothing equipped</div>`}`).join("");
-    const bag = ch.inventory.length
-      ? ch.inventory.map((it) => this.itemHtml(it, trading ? (it.mythic ? `<span class="price ember">${mythicEmbers(it)} ✹</span>` : `<span class="price">${sellPrice(it)}g</span>`) : "", `data-item="${it.id}"`)).join("")
-      : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
     const sel = ch.inventory.find((i) => i.id === this.selItem);
+    const worn = (s) => ch.equipment[s]
+      ? this.itemHtml(ch.equipment[s], `<span class="slot-tag">${SLOTS[s]}</span>`)
+      : `<div class="item none"><div class="grow">Nothing worn</div><span class="slot-tag">${SLOTS[s]}</span></div>`;
+    const bag = ch.inventory.length
+      ? ch.inventory.map((it) => this.itemHtml(it, trading ? (it.mythic ? `<span class="price ember">${mythicEmbers(it)} ✹</span>` : `<span class="price">${sellPrice(it)}g</span>`) : this.arrow(it), `data-item="${it.id}"`)).join("")
+      : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
     const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}${this.setDetail(sel)}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
       ${trading ? `<button class="btn small" data-act="sell">Sell ${sel.mythic ? `${mythicEmbers(sel)} ✹` : `${sellPrice(sel)}g`}</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
       ${trading && breakdownSouls(sel) ? `<button class="btn small" data-act="breakdown">Break down · ${breakdownSouls(sel)} ◈</button>` : ""}
       <button class="btn primary small" data-act="equip" ${canEquip(ch.classId, sel) ? "" : "disabled"}>${canEquip(ch.classId, sel) ? "Equip" : "Can’t use"}</button></div>` : "";
-    const stats = ["hp", "mp", "atk", "def", "crit", "speed", "lifesteal", "cdr"].filter((k) => !((k === "lifesteal" || k === "cdr") && !st[k])).map((k) => `<span>${STAT_LABEL[k]}</span><span>${k === "crit" || k === "lifesteal" || k === "cdr" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
-    return `<div class="gear-grid"><div><div class="slot-label" style="margin-top:0">Equipped</div>${eq}<div class="slot-label">Stats</div><div class="stats-list">${stats}</div></div>
-      <div><div class="slot-label" style="margin-top:0">Bag (${ch.inventory.length}/30)</div><div class="items">${bag}</div>${detail}</div></div>`;
+    const stats = ["hp", "mp", "atk", "def", "crit", "speed", "lifesteal", "cdr"].filter((k) => !((k === "lifesteal" || k === "cdr") && !st[k])).map((k) => `<span><small>${STAT_LABEL[k]}</small>${k === "crit" || k === "lifesteal" || k === "cdr" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
+    // With an item picked, the left side holds just what you're wearing in that slot and the new one.
+    const sets = Object.keys(SLOTS).map((s) => ch.equipment[s]).filter((it) => it?.set);
+    const side = sel
+      ? `<div class="slot-label">Wearing now</div>${worn(sel.slot)}${detail}`
+      : `<div class="slot-label">Wearing</div><div class="items">${Object.keys(SLOTS).map(worn).join("")}</div>
+        <div class="stat-chips">${stats}</div>${sets.filter((it, i) => sets.findIndex((o) => o.set === it.set) === i).map((it) => this.setDetail(it)).join("")}`;
+    return `<div class="gear-grid ${sel ? "picked" : ""}"><div class="side">${side}</div>
+      <div><div class="slot-label">Bag (${ch.inventory.length}/30)</div><div class="items">${bag}</div></div></div>`;
   }
 
   bindGear(trading, reopen = () => this.openPause("gear")) {
     const ch = this.game.char;
-    this.on("[data-item]", (el) => { this.selItem = el.dataset.item; reopen(); });
+    this.on("[data-item]", (el) => { this.selItem = this.selItem === el.dataset.item ? null : el.dataset.item; reopen(); }); // tap again to go back
     this.on("[data-act=equip]", () => { equipItem(ch, this.selItem); this.selItem = null; reopen(); });
     this.on("[data-act=drop]", () => { ch.inventory = ch.inventory.filter((i) => i.id !== this.selItem); this.selItem = null; reopen(); });
     this.on("[data-act=breakdown]", () => {
@@ -453,10 +473,11 @@ export class Menus {
       ? `<div class="empty-note" style="margin-top:0">"You walked past the fire. Brave... or foolish. I have things the old man won't sell."</div>
         <div class="slot-label">Embers</div><div class="potion-row"><button class="btn small" data-act="deal" ${T.dealDone || ch.gold < deal.price ? "disabled" : ""}>${T.dealDone ? "Sold out" : `✹ ${deal.embers} embers · <span style="color:var(--gold)">${deal.price}g</span>`}</button></div>`
       : `${T.line ? `<div class="empty-note trader-line" style="margin-top:0">"${esc(T.line)}"</div>` : ""}<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>`;
-    const buy = `${top}
-      <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
-      ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}${this.setDetail(it)}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
-        <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}`;
+    const picked = stock.find((i) => i.id === this.selBuy);
+    const buy = `<div class="gear-grid ${picked ? "picked" : ""}"><div class="side">${top}
+      ${(() => { const it = picked; return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}${this.setDetail(it)}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
+        <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}</div>
+      <div><div class="slot-label">Gear for sale</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `${this.arrow(it)}<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div></div></div>`;
     const body = tab === "buy" ? buy : tab === "forge" ? this.forgeHtml() : tab === "souls" ? this.soulsHtml() : this.gearHtml(true);
     const tabs = shady ? [["buy", "Buy"], ["sell", "Sell & equip"]] : [["buy", "Buy"], ["sell", "Sell & equip"], ["forge", "Reforge"], ["souls", "Souls"]];
     game.autosave?.(); // every trade re-opens this screen, so this saves each change
@@ -469,7 +490,7 @@ export class Menus {
     this.on("[data-act=deal]", () => { if (deal && !T.dealDone && ch.gold >= deal.price) { ch.gold -= deal.price; ch.embers = (ch.embers || 0) + deal.embers; T.dealDone = true; this.hud.toast(`+${deal.embers} ✹`, "#ff8a3a"); } reopen("buy"); });
     this.on("[data-act=close]", () => this.close());
     this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion], cost = pp(p); if (ch.gold >= cost) { ch.gold -= cost; ch.potions[el.dataset.potion]++; } reopen("buy"); });
-    this.on("[data-buy]", (el) => { this.selBuy = el.dataset.buy; reopen("buy"); });
+    this.on("[data-buy]", (el) => { this.selBuy = this.selBuy === el.dataset.buy ? null : el.dataset.buy; reopen("buy"); });
     this.on("[data-act=buy]", () => {
       const it = stock.find((i) => i.id === this.selBuy);
       if (it && ch.gold >= it.price && ch.inventory.length < 30) { ch.gold -= it.price; stock.splice(stock.indexOf(it), 1); delete it.price; ch.inventory.push(it); this.hud.itemToast(it); }
@@ -626,16 +647,16 @@ export class Menus {
     if (!r) return "";
     const t = Math.floor(r.time), time = `${Math.floor(t / 3600) ? Math.floor(t / 3600) + "h " : ""}${Math.floor((t % 3600) / 60)}m ${t % 60}s`;
     const fmt = (n) => Math.round(n).toLocaleString();
+    // Only what happened: a list of zeros says nothing.
     const rows = [
-      ["Killed by", esc(r.killer || "the Depths")], ["Time", time],
-      ["Enemies slain", fmt(r.kills)], ["Mini-bosses / bosses", `${r.minis} / ${r.bosses}`],
+      ["Time", time], ["Enemies slain", fmt(r.kills)], ["Mini-bosses", r.minis], ["Bosses", r.bosses],
       ["Best Ember Streak", fmt(r.bestStreak || 0)],
       ["Damage dealt", fmt(r.dmgDealt)], ["Damage taken", fmt(r.dmgTaken)], ["Biggest hit", fmt(r.biggestHit)],
       ["Gold earned", fmt(r.gold)], ["Embers earned", fmt(r.embers)], ["Potions drunk", r.potions],
       ["Secrets found", r.secrets], ["Shrines used", r.shrines], ["Trials won", r.trials],
       ["Mode", `${difficulty(ch.difficulty).name}${ch.ascension ? ` · A${ch.ascension}` : ""}`],
-    ];
-    return `<div class="run-summary">${rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join("")}</div>`;
+    ].filter(([, v]) => v && v !== "0");
+    return `<div class="run-summary">${rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
   }
 
   // ---------------- relics & lore ----------------
@@ -725,24 +746,23 @@ export class Menus {
 
   // ---------------- death ----------------
   openDeath(game) {
+    const killer = game.char.run?.killer, by = killer ? `<p class="killer">Killed by <b>${esc(killer)}</b></p>` : "";
     if (game.daily) {
       const r = game.dailyResult || { score: 0, best: 0 };
       const id = game.char.classId;
-      this.render(`<h1>You Died</h1><p>Daily Dungeon · Floor ${game.floor} · Level ${game.char.level}</p>
+      this.render(`<div class="death-main"><h1>You Died</h1>${by}<p>Daily Dungeon · Floor ${game.floor} · Level ${game.char.level}</p>
         <p>Score <b>${r.score.toLocaleString()}</b>${r.isBest ? " · new best today!" : ` · today's best ${r.best.toLocaleString()}`}</p>
-        ${this.runSummaryHtml(game.char)}
         <button class="btn primary" data-act="again">Try today's dungeon again</button>
-        <button class="btn" data-act="title">Title screen</button>`, "death");
+        <button class="btn" data-act="title">Title screen</button></div>${this.runSummaryHtml(game.char)}`, "death");
       this.on("[data-act=again]", () => this.startGame(newDaily(id)));
       this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
       return;
     }
     const save = loadSave();
-    this.render(`<h1>You Died</h1><p>Floor ${game.floor} · Level ${game.char.level}${game.newBest ? ` · <b class="ember">New best!</b>` : ""}</p>
-      ${this.runSummaryHtml(game.char)}
+    this.render(`<div class="death-main"><h1>You Died</h1>${by}<p>Floor ${game.floor} · Level ${game.char.level}${game.newBest ? ` · <b class="ember">New best!</b>` : ""}</p>
       ${save ? `<button class="btn primary" data-act="load">Return to bonfire<span class="sub">Floor ${save.char.floor} · Level ${save.char.level}</span></button>` : ""}
       <button class="btn ${save ? "" : "primary"}" data-act="retry">New run as ${CLASSES[game.char.classId].name}</button>
-      <button class="btn" data-act="title">Title screen</button>`, "death");
+      <button class="btn" data-act="title">Title screen</button></div>${this.runSummaryHtml(game.char)}`, "death");
     this.on("[data-act=load]", () => {
       try {
         const hero = normalizeCharacter(loadSave()?.char ? structuredClone(loadSave().char) : null);
