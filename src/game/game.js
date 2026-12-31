@@ -58,7 +58,8 @@ const ALLIES = {
   bonehound: { speed: 7.5, dmg: 0.28, height: 1.1, color: 0xe8dcc0, hpPct: 0.4 },
   emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1, el: "fire" },
   sentinel: { speed: 4.4, dmg: 0.16, height: 1.6, color: 0xb8aa98, hpPct: 1.1, taunt: 7 },
-  gravemoth: { speed: 6.5, dmg: 0.12, height: 0.9, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
+  // height is body height, and a moth is nearly all wing: this is about 1.8 m across.
+  gravemoth: { speed: 6.5, dmg: 0.12, height: 0.24, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
   // shot: status its projectiles apply. atkCd: seconds between melee hits (default 0.7).
   frostsprite: { speed: 6.5, dmg: 0.2, height: 1.0, color: 0x9ae8ff, hpPct: 0.25, ranged: 8, shootCd: 1.2, shot: { slow: 2 }, el: "frost" },
   spectralblade: { speed: 8, dmg: 0.17, height: 1.7, color: 0xc8b8ff, hpPct: 0.3, atkCd: 0.4 },
