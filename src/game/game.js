@@ -89,6 +89,8 @@ const MARK_BONUS = 1.2;       // Ranger: marked enemies take +20% damage
 const STEADY_TIME = 0.8;      // Archer: seconds standing still to charge a shot
 const WEAK_EVERY = 9, WEAK_OPEN = 3; // Archer: bosses show a weak point for 3s every 9s
 const WARDEN_PULL_CD = 30;    // Iron Warden: seconds between chain pulls
+// The light an attacker gathers in each wind-up (see showWindup).
+const WINDUP_EL = { slam_wind: "fire", melee_wind: "blood", charge_wind: "blood", breath_wind: "fire", hook_wind: "holy", pull_wind: "storm", lines_wind: "frost", leap_wind: "fire", fuse: "fire", aim: "holy", lunge_wind: "arcane", windup: "fire" };
 const TAUNT_BUSY = new Set(["fuse", "windup", "aim", "lunge_wind", "lunging"]); // attacks a taunt won't interrupt
 const WARDEN_PULL_RANGE = 7;  // Iron Warden: only pulls you if you're at least this far away
 const WARDEN_LEAP_R = 4.4;    // Iron Warden phase 2: landing blast radius
@@ -2269,6 +2271,7 @@ export class Game {
         if (e.confused > 0) moving = this.confusedAI(e, dt, speed);
         else if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
         else moving = this.bossAI(e, dt, d, speed);
+        this.showWindup(e);
         this.acting = null;
       }
       // keep enemies from stacking on each other or on the player
@@ -2357,7 +2360,7 @@ export class Game {
     if (def.ai === "bomber") {
       if (e.state === "fuse") {
         e.t -= dt;
-        e.avatar.flash(0xffaa00, 0.05);
+        e.avatar.flash(0x7a3a00, 0.05);
         if (e.t <= 0) {
           this.fx.ring(e.pos, def.blast, 0xff6a1a, 0.4); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 16, 9); this.shake = 0.2;
           sfx.play("explosion", e.pos, { pitch: 1.15 });
@@ -2561,7 +2564,7 @@ export class Game {
       }
       case "charge_wind": {
         e.t -= dt;
-        e.avatar.flash(0xff4020, 0.05);
+        e.avatar.flash(0x5a1206, 0.05);
         if (e.t <= 0) { e.state = "charging"; e.t = 0.65; e.hitPlayer = false; bossSound("charge_rush", e); }
         return false;
       }
@@ -2734,8 +2737,8 @@ export class Game {
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); this.chargeFoe(e, "arcane", 1.3, 0.6); bossSound("nova_wind", e); break;
-      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "frost_nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); this.chargeFoe(e, "frost", 1.3, 0.6); bossSound("nova_wind", e); break;
+      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); bossSound("nova_wind", e); break;
+      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "frost_nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); bossSound("nova_wind", e); break;
       case "hook": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
@@ -2802,7 +2805,7 @@ export class Game {
         e.state = "melee_wind"; e.t = 0.65; e.avatar.attack("attack", 0.65); this.fx.telegraph(e.pos, e.r + 2.8, 0.65);
         break;
       }
-      case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; e.avatar.attack("skill", 0.25, "spin"); break;
+      case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; e.avatar.attack("skill", 0.25, "spin"); this.fx.pool(e.pos, e.r + 2.2, 1.8, 0xff3020, e.pos); break;
       case "leap": {
         // Lands where you're standing now; the circle shows where. Move!
         let to = V(p.pos.x, p.pos.z);
@@ -2862,6 +2865,13 @@ export class Game {
     return best;
   }
 
+  // Every wind-up gathers light in the attacker's hand or weapon, in the color of what is coming.
+  showWindup(e) {
+    if (e.state === e.shown) return;
+    e.shown = e.state;
+    const el = e.state === "nova_wind" ? (e.frost ? "frost" : "arcane") : e.state === "windup" && e.def.ai !== "heavy" ? null : WINDUP_EL[e.state];
+    if (el && e.t > 0) this.chargeFoe(e, el, e.t, e.kind === "mob" ? 0.32 : 0.6);
+  }
   // A boss gathers a spell while it winds up.
   chargeFoe(e, el, dur, size) { this.fx.magic.charge((v) => (e.dying ? null : castPoint(e.avatar, v)), el, dur, size); }
 
@@ -3060,9 +3070,9 @@ export class Game {
 
   spawnZone(z) {
     if (z.el && z.status?.crater) this.fx.magic.fall(z.pos, z.delay, z.el, z.radius * 0.2);
-    if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.owner === "player" ? z.color : 0xff3020);
-    // Lingering enemy hazards (poison pools) stay visible on the ground while they hurt.
-    if (z.owner === "enemy" && (z.ticks || 1) > 1) this.later(z.delay || 0, () => this.fx.telegraph(z.pos, z.radius, z.ticks * (z.interval || 0.3), z.color));
+    if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.color, { foe: z.owner !== "player" });
+    // Anything that keeps hurting stays visible on the ground while it does.
+    if ((z.ticks || 1) > 1) this.later(z.delay || 0, () => { if (this.level) this.fx.pool(z.pos, z.radius, z.ticks * (z.interval || 0.3), z.color); });
     if (z.linger) {
       const dur = (z.ticks || 1) * (z.interval || 0.3);
       this.later(z.delay || 0, () => { if (this.level) this.fx.scorch(z.pos, z.radius, z.color, dur); });

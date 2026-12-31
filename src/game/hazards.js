@@ -245,7 +245,7 @@ export class Hazards {
       g.fx.sparks(new THREE.Vector3(tr.pos.x, 0, tr.pos.z), 0xff8a2a, 10, 6);
       if (this.near(tr.pos, 7)) g.shake = Math.max(g.shake || 0, 0.12);
     }
-    if (warn && !tr.warned) { tr.warned = true; sfx.play("sizzle", tr.pos, { vol: 0.6 }); }
+    if (warn && !tr.warned) { tr.warned = true; sfx.play("sizzle", tr.pos, { vol: 0.6 }); if (this.near(tr.pos, 16)) this.game.fx.telegraph(tr.pos, VENT_RADIUS, P - fireT - ph, 0xff6a1a); }
     if (!warn) tr.warned = false;
     tr.fire.visible = tr.core.visible = burning;
     if (!burning) return;
