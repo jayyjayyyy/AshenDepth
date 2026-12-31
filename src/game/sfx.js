@@ -186,6 +186,13 @@ const R = {
   blood_boil: (s) => { s.noise(0.6, 0.35, { shape: "bell", color: "brown", type: "lowpass", f0: 300, f1: 900 }); R.bubble(s, 8, 0.16); },
   chain: (s) => { for (let i = 0; i < 8; i++) s.modal(rand(1500, 2700), "steel", 0.12, 0.05, { at: i * 0.04 + Math.random() * 0.015 }); R.whoosh(s, { dur: 0.3, f0: 1500, f1: 3000, q: 2, vol: 0.15 }); },
 
+  // A spell landing: a low boom, coloured by its element.
+  fire_boom: (s) => { s.impact({ f: 78, vol: 0.8, bright: 0.5, body: 0.7 }); s.noise(0.45, 0.5, { color: "brown", type: "lowpass", f0: 2200, f1: 160 }); s.crackle(0.45, 0.3, { f: 2800, at: 0.03 }); },
+  frost_boom: (s) => { s.impact({ f: 95, vol: 0.6, bright: 0.4, body: 0.4 }); for (let i = 0; i < 4; i++) s.modal(rand(2000, 4000), "glass", rand(0.25, 0.5), 0.05, { at: i * 0.02 }); s.noise(0.3, 0.3, { color: "white", type: "highpass", f0: 5200, f1: 2800, shape: "perc" }); },
+  storm_boom: (s) => { s.impact({ f: 85, vol: 0.7, bright: 0.9, body: 0.4 }); s.crackle(0.25, 0.6, { f: 4000 }); s.osc("sawtooth", 140, 50, 0.2, 0.08, { lp: 2200, vib: [55, 0.2], shape: "perc" }); },
+  arcane_boom: (s) => { s.impact({ f: 88, vol: 0.7, bright: 0.3, body: 0.6 }); s.osc("sine", 520, 90, 0.32, 0.16, { fm: [1.5, 2], shape: "perc" }); s.noise(0.3, 0.25, { color: "pink", type: "bandpass", f0: 2600, f1: 500, q: 1.2, shape: "perc" }); },
+  death_boom: (s) => { s.impact({ f: 68, vol: 0.75, bright: 0.2, body: 0.8 }); s.noise(0.45, 0.35, { color: "brown", type: "lowpass", f0: 900, f1: 120 }); s.voice(150, 85, "o", "u", 0.4, 0.07, { breath: 1, size: 1.5 }); },
+
   // ---------- buffs, heals, summons ----------
   buff: (s) => R.chime(s),
   focus: (s) => { s.modal(880, "bell", 1.3, 0.06); s.modal(1320, "bell", 1.0, 0.03, { at: 0.08 }); s.noise(0.5, 0.1, { shape: "bell", color: "pink", type: "bandpass", f0: 700, f1: 3200, q: 3 }); },
