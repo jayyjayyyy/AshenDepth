@@ -4,6 +4,7 @@ import { planHazards } from "../world/hazards-plan.js";
 import { scaleFor, pickMob } from "../data/enemies.js";
 import { makeLoot } from "../data/items.js";
 import { flame } from "./look.js";
+import { dress } from "./props.js";
 import { textures } from "./textures.js";
 import { disposeObject } from "./dispose.js";
 import { sfx } from "./sfx.js";
@@ -52,7 +53,6 @@ export class Hazards {
       spikeGeo: mergeGeometries(spikeCones),
       spikeMat: new THREE.MeshStandardMaterial({ color: 0x9a9aa2, metalness: 0.85, roughness: 0.35 }),
       ventMat: new THREE.MeshStandardMaterial({ color: 0x1a1412, emissive: 0xff5a10, emissiveIntensity: 0.2, roughness: 0.8 }),
-      fireMat: new THREE.MeshBasicMaterial({ color: 0xff5a10, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
       sawMat: new THREE.MeshStandardMaterial({ color: 0xb8b8c0, metalness: 0.9, roughness: 0.3 }),
       grooveMat: new THREE.MeshStandardMaterial({ color: 0x0e0b0a, roughness: 1 }),
       stoneMat: new THREE.MeshStandardMaterial({ color: 0x4a4440, roughness: 0.9 }),
@@ -83,7 +83,9 @@ export class Hazards {
   addSpike(pos, period, offset) {
     const k = this.kit, g = new THREE.Group();
     const plate = new THREE.Mesh(k.plateGeo, k.plateMat); plate.position.y = 0.03; plate.receiveShadow = true;
-    const spikes = new THREE.Mesh(k.spikeGeo, k.spikeMat); spikes.position.y = -0.75; spikes.castShadow = true;
+    const cones = new THREE.Mesh(k.spikeGeo, k.spikeMat); cones.castShadow = true;
+    const spikes = new THREE.Group(); spikes.add(cones); spikes.position.y = -0.75;
+    dress(spikes, "spikes", [cones], (m) => m.scale.set(2.1, 1, 2.1));
     g.add(plate, spikes); g.position.copy(pos); this.group.add(g);
     this.traps.push({ type: "spike", pos, period, offset, spikes, hit: new Set(), up: false });
   }
@@ -93,11 +95,12 @@ export class Hazards {
     const grate = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.8, 0.08, 16), k.ventMat.clone()); grate.position.y = 0.04;
     const bars = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 0.1), k.plateMat); bars.position.y = 0.09;
     const bars2 = bars.clone(); bars2.rotation.y = Math.PI / 2;
-    // A column of fire: wide at the bottom, licking up to a point.
-    const fire = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.95, 2.6, 12, 1, true), k.fireMat); fire.position.y = 1.3; fire.visible = false;
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.55, 1.8, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })); core.position.y = 0.9; core.visible = false;
+    // A column of fire: two flames, one inside the other.
+    const fire = flame(1, 1), core = flame(1, 1); fire.position.y = core.position.y = 0.1; core.position.z = 0.3; fire.visible = core.visible = false;
     g.add(grate, bars, bars2, fire, core); g.position.copy(pos); this.group.add(g);
-    this.traps.push({ type: "vent", pos, period, offset, grate, fire, core, tick: 0 });
+    const tr = { type: "vent", pos, period, offset, grate, fire, core, tick: 0 };
+    dress(g, "ventgrate", [grate, bars, bars2], (m) => m.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); tr.grate = o; } })); // each one heats up by itself
+    this.traps.push(tr);
   }
 
   addSaw(a, b, speed, phase) {
@@ -109,6 +112,7 @@ export class Hazards {
     const blade = new THREE.Mesh(k.sawGeo, k.sawMat); blade.castShadow = true;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 10), new THREE.MeshStandardMaterial({ color: 0x3a1a10, emissive: 0xff3010, emissiveIntensity: 0.8 }));
     const holder = new THREE.Group(); holder.add(blade, hub); blade.scale.setScalar(1.2);
+    dress(blade, "sawblade", [], () => { blade.material = hub.material = new THREE.MeshBasicMaterial({ visible: false }); });
     holder.position.y = 0.35; this.group.add(holder);
     this.traps.push({ type: "saw", a, b, len, speed, s: phase * len, dir: 1, holder, blade, pos: a.clone(), cd: 0, cdE: new Map() });
   }
@@ -147,6 +151,7 @@ export class Hazards {
       const gemMat = new THREE.MeshStandardMaterial({ color: 0xc8b8ff, emissive: 0x8a6aff, emissiveIntensity: 1.2 });
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.25), gemMat); gem.position.set(sp.x, 1.55, sp.z);
       this.group.add(stone, gem);
+      dress(this.group, "pedestal", [stone], (m) => m.position.copy(sp));
       pz.pedestalPos = sp; pz.gem = gem; pz.gemMat = gemMat;
     } else if (p.type === "braziers") {
       const tex = textures();
@@ -157,6 +162,7 @@ export class Hazards {
         const fire = flame(1.5, 2.1); fire.position.set(pos.x, 1.15, pos.z); fire.visible = false;
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.glow, color: 0xffa050, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })); halo.position.set(pos.x, 1.7, pos.z); halo.scale.setScalar(2.6); halo.visible = false;
         this.group.add(bowl, leg, fire, halo);
+        dress(this.group, "brazier", [bowl, leg], (m) => m.position.copy(pos));
         return { pos, flame: fire, halo, left: 0 };
       });
     }
@@ -178,6 +184,10 @@ export class Hazards {
     g.position.copy(pos); this.group.add(g);
     const chest = { pos, group: g, lidPivot, seal, locked: true, opened: false, cursed };
     this.chests.push(chest);
+    dress(g, "chest", [body, band1, lidPivot], (m) => {
+      chest.lidPivot = m.getObjectByName("lid");
+      dress(m, "goldpile", [], (gold) => { gold.position.set(0, 0.6, 0.02); gold.scale.set(1.06, 0.62, 0.68); });
+    });
     return chest;
   }
 
@@ -231,10 +241,9 @@ export class Hazards {
     if (!warn) tr.warned = false;
     tr.fire.visible = tr.core.visible = burning;
     if (!burning) return;
-    const s = (0.85 + Math.sin(this.t * 30) * 0.12) * (VENT_RADIUS / 0.95);
-    tr.fire.scale.set(s, 1.25 + Math.sin(this.t * 17) * 0.12, s);
-    tr.core.scale.set(VENT_RADIUS, 1.25, VENT_RADIUS);
-    tr.fire.rotation.y += dt * 4;
+    const s = VENT_RADIUS * (1 + Math.sin(this.t * 30) * 0.06);
+    tr.fire.scale.set(s * 2.5, 3.9 + Math.sin(this.t * 17) * 0.3, 1);
+    tr.core.scale.set(s * 1.6, 2.4, 1);
     tr.tick -= dt;
     if (tr.tick > 0) return;
     tr.tick = 0.3;

@@ -2,6 +2,7 @@
 // on characters, and the final color. All small shader changes on what three.js already draws.
 import * as THREE from "three";
 import { share } from "./dispose.js";
+import { dress } from "./props.js";
 
 const NOISE = `
   float lkH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -50,11 +51,12 @@ export function rimLight(mat, who) {
 
 // ---------- fire ----------
 export const lookTime = { value: 0 };
-let flameGeo, flameMat;
+let flameGeo;
+const flameMats = {};
 // A flame that always faces the camera. Its base sits at the mesh's origin.
-export function flame(width, height) {
+export function flame(width, height, violet = false) {
   flameGeo ||= share(new THREE.PlaneGeometry(1, 1).translate(0, 0.42, 0));
-  flameMat ||= share(new THREE.ShaderMaterial({
+  const flameMat = flameMats[violet] ||= share(new THREE.ShaderMaterial({
     uniforms: { uTime: lookTime }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec2 vUv; varying float vSeed;
       void main() {
@@ -77,7 +79,7 @@ export function flame(width, height) {
         float a = smoothstep(0.0, 0.28, f) * smoothstep(1.0, 0.7, y);
         vec3 c = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.52, 0.09), smoothstep(0.08, 0.42, f));
         c = mix(c, vec3(1.0, 0.9, 0.55), smoothstep(0.45, 0.95, f));
-        gl_FragColor = vec4(c * 2.1 * a, a);
+        gl_FragColor = vec4(${violet ? "c.gbr" : "c"} * 2.1 * a, a);
         #include <colorspace_fragment>
       }`,
   }));
@@ -95,8 +97,9 @@ export function torch(x, y, z, nx, nz) {
   const g = new THREE.Group();
   const bowl = new THREE.Mesh(bowlGeo, bowlMat), arm = new THREE.Mesh(bowlGeo, bowlMat);
   arm.scale.set(0.35, 2.2, 0.35); arm.position.set(-nx * 0.1, -0.28, -nz * 0.1);
-  const f = flame(0.95, 1.5); f.position.y = 0.04;
+  const f = flame(0.95, 1.5); f.position.set(nx * 0.1, 0.04, nz * 0.1);
   g.add(bowl, arm, f); g.position.set(x, y, z);
+  dress(g, "torch", [bowl, arm], (m) => { m.position.y = -1.02; m.rotation.y = Math.atan2(nx, nz); });
   return g;
 }
 

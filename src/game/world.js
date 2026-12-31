@@ -4,6 +4,7 @@ import { makeRng } from "./rng.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
+import { dress } from "./props.js";
 import { buildWallDecor } from "./walldecor.js";
 
 export const TILE = 2; // world units per tile
@@ -301,12 +302,18 @@ export class Level {
     const bars = new THREE.Group();
     const barMat = new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.9, roughness: 0.4, emissive: glow, emissiveIntensity: 0.6 });
     const barGeo = new THREE.CylinderGeometry(0.09, 0.09, 3.2, 6);
+    const { w, tiles: map } = this.map, shut = (x, y) => map[y * w + x] !== FLOOR || tiles.some((t) => t.x === x && t.y === y);
     for (const g of tiles) {
-      const c = this.tileCenter(g.x, g.y);
+      const c = this.tileCenter(g.x, g.y), first = bars.children.length;
       for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
         if ((i + j) % 2) continue;
         const b = new THREE.Mesh(barGeo, barMat); b.position.set(c.x + i * 0.4, 1.6, c.z + j * 0.4); bars.add(b);
       }
+      // One portcullis panel per tile, across the doorway.
+      dress(bars, "gate", bars.children.slice(first), (m) => {
+        m.position.copy(c); m.scale.x = TILE / 2.92;
+        if (!(shut(g.x - 1, g.y) && shut(g.x + 1, g.y))) m.rotation.y = Math.PI / 2;
+      });
     }
     bars.position.y = -3.4; bars.visible = false;
     this.group.add(bars);
@@ -378,14 +385,19 @@ export class Level {
 
   addTeleporter(pos, active) {
     const g = new THREE.Group();
-    g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 0.25, 24), new THREE.MeshStandardMaterial({ color: 0x2a2638, roughness: 0.6 })));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.08, 8, 32), new THREE.MeshStandardMaterial({ color: 0x7a5cff, emissive: 0x6a4aff, emissiveIntensity: 2 }));
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 0.25, 24), new THREE.MeshStandardMaterial({ color: 0x2a2638, roughness: 0.6 })); g.add(pad);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.08, 8, 32), new THREE.MeshStandardMaterial({ color: 0x4ac8ff, emissive: 0x2aa0ff, emissiveIntensity: 2 }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.18; g.add(ring);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x9a7cff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x6ad0ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
     beam.position.y = 2.6; g.add(beam);
     g.position.copy(pos);
     this.group.add(g);
-    this.teleporter = { group: g, ring, beam, pos: pos.clone(), active };
+    const tp = this.teleporter = { group: g, ring, beam, pos: pos.clone(), active };
+    dress(g, "teleporter", [pad, ring], (m) => {
+      m.position.y = -0.25; // sunk into the floor, so nobody wades through it
+      m.traverse((o) => { if (o.isMesh) tp.runes = o.material = o.material.clone(); }); // its own copy: the runes go dark
+      this.setTeleporterActive(tp.active);
+    });
     this.setTeleporterActive(active);
   }
   setTeleporterActive(on) {
@@ -393,6 +405,7 @@ export class Level {
     this.teleporter.active = on;
     this.teleporter.beam.visible = on;
     this.teleporter.ring.material.emissiveIntensity = on ? 2.4 : 0.15;
+    if (this.teleporter.runes) this.teleporter.runes.emissiveIntensity = on ? 3 : 0.12;
   }
 
   addBonfire(pos) {
@@ -400,11 +413,12 @@ export class Level {
     const logMat = new THREE.MeshStandardMaterial({ color: 0x3a2618 });
     for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.4, 6), logMat); l.rotation.set(Math.PI / 2, 0, (i * Math.PI) / 4); l.position.y = 0.15; g.add(l); }
     const flames = [];
-    for (const [w, h, x] of [[2.0, 2.9, 0], [1.2, 1.9, -0.35], [1.1, 1.7, 0.38]]) {
-      const f = flame(w, h); f.position.set(x, 0.1, 0); f.userData.tall = h; g.add(f); flames.push(f);
+    for (const [w, h, x] of [[1.3, 2.1, 0], [0.8, 1.2, -0.45], [0.75, 1.05, 0.48]]) {
+      const f = flame(w, h); f.position.set(x, 0.25, 0); f.userData.tall = h; g.add(f); flames.push(f);
     }
     const sword = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 0.16), new THREE.MeshStandardMaterial({ color: 0x8a8a90, metalness: 0.8, roughness: 0.4 }));
     sword.position.set(0, 0.9, 0); sword.rotation.z = 0.12; g.add(sword);
+    dress(g, "bonfire", g.children.filter((o) => !flames.includes(o)));
     const light = new THREE.PointLight(0xff8a3a, 30, 18, 1.6); light.position.y = 1.4; g.add(light);
     g.position.copy(pos);
     this.group.add(g);

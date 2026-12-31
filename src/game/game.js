@@ -3,7 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { grade, motes } from "./look.js";
+import { flame, grade, motes } from "./look.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
@@ -26,6 +26,7 @@ import { recordKill, recordBest } from "../data/codex.js";
 import { saveGame, saveFloor, clearFloorSave, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
+import { dress } from "./props.js";
 import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
 import { Fx } from "./fx.js";
 import { ELEMENTS, SPELLS, castPoint } from "./magic.js";
@@ -926,7 +927,8 @@ export class Game {
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.4, 8), stone); base.position.y = 0.2; g.add(base);
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.6, 0.45), stone); pillar.position.y = 1.1; g.add(pillar);
     const glowMat = new THREE.MeshStandardMaterial({ color: 0xff4a6a, emissive: 0xff2a4a, emissiveIntensity: 2 });
-    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), glowMat); orb.position.y = 2.25; g.add(orb);
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), glowMat); orb.position.y = 2.25; g.add(orb);
+    dress(g, "shrine", [base, pillar]);
     const light = new THREE.PointLight(0xff3a5a, 10, 9, 1.6); light.position.y = 2.2; g.add(light);
     g.position.copy(pos);
     this.scene.add(g);
@@ -1111,13 +1113,11 @@ export class Game {
     if (!next || !rooms.length) return;
     const r = pick(this.rng, rooms), pos = this.level.tileCenter(r.x + 1, r.y + 1);
     const g = new THREE.Group();
-    const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.6, 10), new THREE.MeshStandardMaterial({ color: 0xe8d8b0, emissive: 0xffd890, emissiveIntensity: 0.6 }));
-    paper.rotation.z = Math.PI / 2; paper.position.y = 0.9; g.add(paper);
-    for (const sx of [-1, 1]) {
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshStandardMaterial({ color: 0x6a4426 }));
-      knob.position.set(sx * 0.34, 0.9, 0); g.add(knob);
-    }
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const paper = new THREE.Group(); paper.position.y = 0.9; g.add(paper);
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.6, 10), new THREE.MeshStandardMaterial({ color: 0xe8d8b0, emissive: 0xffd890, emissiveIntensity: 0.6 }));
+    roll.rotation.z = Math.PI / 2; paper.add(roll);
+    dress(paper, "scroll", [roll], (m) => { m.rotation.x = 0.7; }); // tipped up toward the camera
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }));
     halo.position.y = 0.9; g.add(halo);
     g.position.copy(pos); this.scene.add(g);
     this.lore = { pos, mesh: g, paper, note: next, used: false };
@@ -1141,12 +1141,12 @@ export class Game {
     const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.8, roughness: 0.4 });
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.4, 0.5, 10), iron); bowl.position.y = 1.0; g.add(bowl);
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.25, 0.9, 6), iron); leg.position.y = 0.45; g.add(leg);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.1, 7), new THREE.MeshStandardMaterial({ color: 0xb05aff, emissive: 0x8a3aff, emissiveIntensity: 2.4, transparent: true, opacity: 0.9 }));
-    flame.position.y = 1.75; g.add(flame);
+    const fire = flame(1.7, 2.3, true); fire.position.y = 1.3; g.add(fire);
+    dress(g, "brazier", [bowl, leg], (m) => m.scale.setScalar(1.15));
     const light = new THREE.PointLight(0x9a5aff, 12, 10, 1.6); light.position.y = 2; g.add(light);
     g.position.copy(pos);
     this.scene.add(g);
-    this.trial = { pos, group: g, flame, light, room: r, state: "ready", wave: 0, waves: 3, alive: 0, waitT: 0 };
+    this.trial = { pos, group: g, flame: fire, light, room: r, state: "ready", wave: 0, waves: 3, alive: 0, waitT: 0 };
   }
 
   startTrial() {
@@ -1203,7 +1203,7 @@ export class Game {
     if (this.shrine && !this.shrine.used) { this.shrine.orb.rotation.y += dt * 1.5; this.shrine.orb.position.y = 2.25 + Math.sin(this.time * 2.5) * 0.1; }
     const t = this.trial;
     if (t) {
-      if (t.state !== "done") t.flame.scale.y = 1 + Math.sin(this.time * 11) * 0.15;
+      if (t.state !== "done") t.flame.scale.y = 2.3 * (1 + Math.sin(this.time * 11) * 0.06);
       if (t.state === "fighting" && t.alive <= 0 && t.waitT > 0) { t.waitT -= dt; if (t.waitT <= 0) this.spawnTrialWave(); }
     }
   }
@@ -1365,6 +1365,7 @@ export class Game {
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
           const delay = (e.delay || 0) + (e.delay ? 0 : wind);
+          if (/slam|earthsplitter|titans/.test(id)) this.later(delay, () => this.fx.decal("crack", pos, e.radius, 0xffa050, 1.4));
           this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, el, status: { ...e, el, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
           break;
         }
@@ -1389,7 +1390,7 @@ export class Game {
         }
         case "buff":
           p.buffs.push({ mods: e.mods, t: e.duration });
-          if (e.invisible) { p.invisible = e.duration; for (const en of this.enemies) if (en.kind === "mob") en.aggro = false; }
+          if (e.invisible) { p.invisible = e.duration; this.fx.smoke(p.pos); for (const en of this.enemies) if (en.kind === "mob") en.aggro = false; }
           if (e.aura) {
             this.fx.wardAura(p, e.duration, e.aura);
             this.ui.floater(p.pos, ABILITIES[id].name, "heal", 1.4);
@@ -2199,6 +2200,7 @@ export class Game {
     const g = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }));
     gem.position.y = 0.8; g.add(gem);
+    dress(g, "lootbag", [], (m) => { m.rotation.y = Math.random() * 1.6 - 0.8; });
     if (rarity === "epic" || rarity === "legendary" || rarity === "mythic") {
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 6, 10, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
       beam.position.y = 3; g.add(beam);
@@ -2213,7 +2215,7 @@ export class Game {
     this.updateEmberPile();
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
-      pk.gem.rotation.y += dt * 2; pk.gem.position.y = 0.8 + Math.sin(this.time * 3) * 0.12;
+      pk.gem.rotation.y += dt * 2; pk.gem.position.y = 1.15 + Math.sin(this.time * 3) * 0.12;
       pk.t -= dt;
       if (pk.t > 0 || p.dead || dist2(pk.pos, p.pos) > 1.5) continue;
       if (this.char.inventory.length >= BAG_SIZE) { if (!pk.warned) { this.ui.toast("Bag is full. Sell or equip something."); pk.warned = true; } continue; }
@@ -2419,7 +2421,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           e.state = "idle";
-          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
+          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35, "crack"); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
           sfx.mob(e.type, "slam", e.pos, "slam");
           if (dist2(e.pos, p.pos) < def.range + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.range, e.atk);
@@ -2548,7 +2550,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           const R = boss ? 5 : 4;
-          this.fx.ring(e.pos, R, 0xffa060, 0.45); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
+          this.fx.ring(e.pos, R, 0xffa060, 0.45, "crack"); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
           bossSound("slam", e);
           if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
           this.hurtAlliesNear(e.pos, R, e.atk * 1.7);

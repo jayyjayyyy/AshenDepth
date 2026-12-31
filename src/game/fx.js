@@ -8,6 +8,8 @@ export class Fx {
     this.scene = scene;
     this.items = [];
     this.projGeo = share(new THREE.SphereGeometry(1, 12, 10));
+    const load = (n) => { const t = share(new THREE.TextureLoader().load(`fx/${n}.webp`)); t.colorSpace = THREE.SRGBColorSpace; return t; };
+    this.maps = { rune: load("rune"), crack: load("crack"), burst: load("burst"), smoke: load("smoke") };
     this.embers = this.makeEmbers();
     this.magic = new Magic(scene); // spells: charge, core, trail, burst, aftermath, ash
   }
@@ -67,12 +69,12 @@ export class Fx {
 
   // Bright disc where a blow lands, plus a white core. One shared disc, a material each.
   impact(pos, color, big = false) {
-    this._impactGeo ||= share(new THREE.CircleGeometry(1, 28));
+    this._impactGeo ||= share(new THREE.PlaneGeometry(2.6, 2.6));
     const burst = (c, size, life) => {
-      const mat = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      const mat = new THREE.MeshBasicMaterial({ color: c, map: this.maps.burst, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       const m = new THREE.Mesh(this._impactGeo, mat);
       m.position.set(pos.x, 1.15, pos.z);
-      m.rotation.x = -1.05;
+      m.rotation.set(-1.05, 0, Math.random() * 6.3);
       this.add(m, life, (it, k) => { m.scale.setScalar(size * (0.3 + (1 - k) * 1.2)); mat.opacity = k; });
     };
     burst(0xfff6ea, big ? 0.72 : 0.48, 0.09);
@@ -159,13 +161,33 @@ export class Fx {
     });
   }
 
-  ring(pos, radius, color, life = 0.35) {
+  // mark: what it leaves on the floor, a magic circle ("rune") or broken ground ("crack").
+  ring(pos, radius, color, life = 0.35, mark = "rune") {
     const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.rotation.x = -Math.PI / 2; m.position.set(pos.x, 0.12, pos.z);
     this.add(m, life, (it, k) => { m.scale.setScalar(radius * (0.3 + 0.7 * (1 - k))); m.material.opacity = 0.8 * k; });
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
-    disc.rotation.x = -Math.PI / 2; disc.position.set(pos.x, 0.1, pos.z); disc.scale.setScalar(radius);
-    this.add(disc, life, (it, k) => { disc.material.opacity = 0.35 * k; });
+    if (mark === "crack") this.decal("crack", pos, radius, color, life + 1.1); else this.decal("rune", pos, radius, color, life * 1.4, 0.9, 1.2);
+  }
+
+  // A picture lying on the floor that fades out: the magic circle, or ground cracked by a slam.
+  decal(map, pos, radius, color, life, opacity = 1, spin = 0) {
+    this._decalGeo ||= share(new THREE.PlaneGeometry(2, 2));
+    const m = new THREE.Mesh(this._decalGeo, new THREE.MeshBasicMaterial({ color, map: this.maps[map], transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.rotation.set(-Math.PI / 2, 0, Math.random() * 6.3); m.position.set(pos.x, 0.09, pos.z); m.scale.setScalar(radius);
+    this.add(m, life, (it, k, dt) => { m.material.opacity = opacity * Math.min(1, k * 1.6); m.rotation.z += spin * dt; });
+  }
+
+  // Billowing smoke, for vanishing acts.
+  smoke(pos, color = 0x6a5a7a, n = 9, spread = 1.1) {
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ color, map: this.maps.smoke, transparent: true, depthWrite: false, rotation: Math.random() * 6.3 }));
+      const a = (i / n) * Math.PI * 2, r = spread * (0.3 + Math.random() * 0.7), size = 1.3 + Math.random();
+      s.position.set(pos.x + Math.cos(a) * r, 0.5 + Math.random() * 0.9, pos.z + Math.sin(a) * r);
+      this.add(s, 0.9 + Math.random() * 0.5, (it, k, dt) => {
+        s.position.y += dt * 0.7; s.material.rotation += dt * (i % 2 ? 0.5 : -0.5);
+        s.scale.setScalar(size * (1.6 - k * 0.8)); s.material.opacity = 0.7 * Math.min(1, k * 1.4);
+      });
+    }
   }
 
   // Arcane ward: rings and a shell that follow the caster until the buff ends.
@@ -197,9 +219,7 @@ export class Fx {
 
   // Burning ground left by a meteor crater.
   scorch(pos, radius, color, life) {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
-    disc.rotation.x = -Math.PI / 2; disc.position.set(pos.x, 0.08, pos.z); disc.scale.setScalar(radius);
-    this.add(disc, life, (it, k) => { disc.material.opacity = 0.38 * k; });
+    this.decal("crack", pos, radius * 1.1, color, life);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(pos.x, 0.1, pos.z); ring.scale.setScalar(radius);
     this.add(ring, life, (it, k) => { ring.material.opacity = 0.65 * k; });

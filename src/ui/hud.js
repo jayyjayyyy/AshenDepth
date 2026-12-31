@@ -5,7 +5,7 @@ import { RARITY, SUMMONS } from "../data/items.js";
 import { computeStats, xpToNext, legendarySkill } from "../game/progression.js";
 import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
 import { streakAlive, streakMult, STREAK_WINDOW } from "../game/streak.js";
-import { abilitySvg, potionSvg } from "./icons.js";
+import { abilityIcon, potionIcon } from "./icons.js";
 import { paintDial } from "./dials.js";
 
 const $ = (s) => document.querySelector(s);
@@ -79,7 +79,7 @@ export class Hud {
     });
     document.querySelectorAll(".potion").forEach((b) => {
       b.innerHTML = `<span class="glow"></span><span class="face"><canvas class="dial" width="96" height="96" aria-hidden="true"></canvas><span class="ic"></span></span><b></b>`;
-      b.querySelector(".ic").innerHTML = potionSvg(b.dataset.potion);
+      b.querySelector(".ic").innerHTML = potionIcon(b.dataset.potion);
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); });
     });
     $("#btn-interact").addEventListener("pointerdown", (e) => { e.preventDefault(); g().interact(); });
@@ -221,7 +221,7 @@ export class Hud {
       const s = game.abilityState(abId);
       if (a.id !== s.id || a.mpv !== s.mp) {
         a.id = s.id; a.mpv = s.mp;
-        a.ic.innerHTML = abilitySvg(s.id);
+        a.ic.innerHTML = abilityIcon(s.id);
         a.nm.textContent = s.name;
         a.mpc.textContent = s.mp ? `${s.mp} MP` : "";
         a.b.setAttribute("aria-label", s.mp ? `${s.name}, ${s.mp} MP` : s.name);
@@ -241,7 +241,7 @@ export class Hud {
     this.atkParts ||= { ic: atk.querySelector(".ic"), dial: atk.querySelector(".dial") };
     if (atk.dataset.ability !== basicId) {
       atk.dataset.ability = basicId;
-      this.atkParts.ic.innerHTML = abilitySvg(basicId);
+      this.atkParts.ic.innerHTML = abilityIcon(basicId);
       atk.setAttribute("aria-label", basic.name);
     }
     const bs = game.abilityState(basicId);

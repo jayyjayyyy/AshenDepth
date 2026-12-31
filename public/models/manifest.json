@@ -69,7 +69,10 @@
     "sentinel_towershield": "weapons/sentinel_towershield.glb",
     "trader_lantern": "weapons/trader_lantern.glb",
     "knight_sword": "weapons/knight_sword.glb",
-    "knight_shield": "weapons/knight_shield.glb"
+    "knight_shield": "weapons/knight_shield.glb",
+    "jester_dagger": "weapons/jester_dagger.glb",
+    "emberking_sword": "weapons/emberking_sword.glb",
+    "hierophant_staff": "weapons/hierophant_staff.glb"
   },
   "held": {
     "player_knight": [{ "bone": "RightHand", "weapon": "knight_sword", "rot": [1.5707963267948966, 0, 0] }, { "bone": "LeftHand", "weapon": "knight_shield", "rot": [3.141593, -1.570796, 0], "pos": [-0.11, -0.04, 0] }],
@@ -80,6 +83,10 @@
       { "bone": "RightHand", "weapon": "ranger_blade", "rot": [1.5707963267948966, 0, 0] },
       { "bone": "LeftHand", "weapon": "ranger_blade", "rot": [1.5707963267948966, 0, 0] }
     ],
+    "player_jester": [
+      { "bone": "RightHand", "weapon": "jester_dagger", "rot": [1.22, 0, 0], "pos": [-0.036, 0.1, 0] },
+      { "bone": "LeftHand", "weapon": "jester_dagger", "rot": [1.22, 0, 0], "pos": [0.036, 0.1, 0] }
+    ],
     "player_deathknight": [{ "bone": "RightHand", "weapon": "runeblade", "rot": [1.5707963267948966, 0, 0] }],
     "boss_goblinking": [{ "bone": "RightHand", "weapon": "goblin_cleaver", "rot": [1.5707963267948966, 0, 0] }],
     "boss_gaoler": [{ "bone": "RightHand", "weapon": "gaoler_hook", "rot": [1.5707963267948966, 0, 0] }],
@@ -88,8 +95,8 @@
     "boss_warden": [{ "bone": "RightHand", "weapon": "warhammer", "rot": [1.5707963267948966, 0, 0] }],
     "boss_fallen": [{ "bone": "RightHand", "weapon": "fallen_blade", "rot": [1.5707963267948966, 0, 0] }],
     "boss_revenant": [{ "bone": "RightHand", "weapon": "revenant_blade", "rot": [1.5707963267948966, 0, 0] }],
-    "boss_emberking": [{ "bone": "RightHand", "weapon": "fallen_blade", "rot": [1.5707963267948966, 0, 0] }],
-    "boss_hierophant": [{ "bone": "RightHand", "weapon": "lich_staff", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_emberking": [{ "bone": "RightHand", "weapon": "emberking_sword", "rot": [1.15, 0, 0] }],
+    "boss_hierophant": [{ "bone": "RightHand", "weapon": "hierophant_staff", "rot": [1.5707963267948966, 0, 0] }],
     "miniboss_brute": [{ "bone": "RightHand", "weapon": "brute_hammer", "rot": [1.5707963267948966, 0, 0] }],
     "ogre": [{ "bone": "RightHand", "weapon": "ogre_weapon", "rot": [1.5707963267948966, 0, 0] }],
     "miniboss_warchief": [{ "bone": "RightHand", "weapon": "warchief_axe", "rot": [1.5707963267948966, 0, 0] }],
