@@ -8,6 +8,7 @@ import { textures } from "./textures.js";
 import { MOBS, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
 import { Motion, Ragdoll, readModel } from "./motion.js";
+import { rigCloth, ClothSim } from "./cloth.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
 // Characters are built-in stand-in models until a real model is listed in
@@ -48,7 +49,10 @@ function loadOne(kind, key, file) {
   if (cache[key]) return Promise.resolve(cache[key]);
   const id = `${kind}:${key}`;
   if (pending[id]) return pending[id];
-  pending[id] = loadGlb(loader, `models/${file}`).then((g) => { cache[key] = g; return g; }).catch((e) => {
+  pending[id] = loadGlb(loader, `models/${file}`).then((g) => {
+    if (kind === "model") rigCloth(g, key); // finds its cape, robe or loincloth, before anything clones it
+    cache[key] = g; return g;
+  }).catch((e) => {
     failed[id] = true;
     console.warn(`${kind === "weapon" ? "Weapon" : "Model"} ${key} (${file}) failed to load${kind === "weapon" ? "" : ", using stand-in"}`, e);
     return null;
@@ -1223,6 +1227,7 @@ export class Avatar {
     this.golden = golden; this.tint = tint;
     this.motion = new Motion(this); // natural movement on top of the clips (motion.js)
     this.detail = true; // false = too far away to see: play the clips only
+    this.drape = true; // false = cloth hangs still (cloth.js)
     this.aim = null; // who this character is fighting: { pos, r, h }
     const gltf = glbCache[key];
     if (gltf && heldReady(key)) this.useGlb(gltf);
@@ -1357,6 +1362,7 @@ export class Avatar {
     }
     model.position.y = this._floorY + this.height * this.hover;
     this.motion.bind(model, gait);
+    this.cloth = gltf.userData.cloth ? new ClothSim(this, model, gltf.userData.cloth) : null;
     this.attachGlbWeapons(model);
   }
 
@@ -1552,7 +1558,10 @@ export class Avatar {
   }
 
   // A blow from the direction (dx, dz) points along. strength ~0.3 for a scratch, 1 for a big hit.
-  hit(dx, dz, strength = 0.5) { this.motion.hit(dx, dz, strength * THREE.MathUtils.clamp(2.6 / this.height, 0.4, 1.1)); }
+  hit(dx, dz, strength = 0.5) {
+    this.cloth?.push(dx * strength * 4, dz * strength * 4);
+    this.motion.hit(dx, dz, strength * THREE.MathUtils.clamp(2.6 / this.height, 0.4, 1.1));
+  }
 
   // Go limp. push is the velocity the last blow gives the body.
   die(push, isWall = null) {
@@ -1573,7 +1582,7 @@ export class Avatar {
 
   update(dt, moving) {
     if (!(dt > 0)) return;
-    if (this.rag) { this.rag.step(dt); this.updateFlash(dt); return; }
+    if (this.rag) { this.rag.step(dt); this.cloth?.update(dt); this.updateFlash(dt); return; }
     this.tryUseGlb();
     this.time += dt;
     const t = this.time;
@@ -1674,6 +1683,7 @@ export class Avatar {
       if (p.puff) { const s = 1 + Math.sin(t * 3.2) * 0.12; p.puff.scale.set(s, s * 0.85, s); }
     }
     this.motion.apply(dt);
+    if (this.cloth) { if (this.detail && this.drape) this.cloth.update(dt); else this.cloth.rest(); }
     if (this.swingT > 0) this.swingT -= dt;
     this.updateFlash(dt);
   }
