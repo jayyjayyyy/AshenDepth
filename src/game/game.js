@@ -32,6 +32,7 @@ import { Fx } from "./fx.js";
 import { ELEMENTS, SPELLS, castPoint } from "./magic.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
+import { GRAPHICS, renderPixelRatio, ResolutionGovernor } from "./graphics.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
@@ -109,20 +110,21 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x07080c);
-    this.scene.fog = new THREE.Fog(0x07080c, 18, 38);
+    this.scene.background = new THREE.Color(0x0b0e16);
+    this.scene.fog = new THREE.Fog(0x0b0e16, 18, 38);
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
     this.camOffset = new THREE.Vector3(0, 14, 9.5);
 
     // Cold light from above and behind, warm light from fire: that contrast lifts people off the floor.
-    this.scene.add(new THREE.HemisphereLight(0x8ea2c8, 0x1a1310, 0.7));
-    const moon = new THREE.DirectionalLight(0x9db6f0, 0.7); moon.position.set(-5, 14, -11); this.scene.add(moon);
-    this.playerLight = new THREE.PointLight(0xffc797, 30, 20, 1.4); this.scene.add(this.playerLight);
+    this.scene.add(new THREE.HemisphereLight(0xa8bce3, 0x493027, 0.85));
+    const moon = new THREE.DirectionalLight(0x9db6f0, 0.85); moon.position.set(-5, 14, -11); this.scene.add(moon);
+    this.playerLight = new THREE.PointLight(0xffc797, 38, 20, 1.4); this.scene.add(this.playerLight);
     // Ultra: the light you carry casts real shadows from you, enemies, walls and pillars.
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.playerLight.shadow.mapSize.set(1024, 1024);
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.playerLight.shadow.mapSize.set(GRAPHICS.ultra.shadow, GRAPHICS.ultra.shadow);
     this.playerLight.shadow.camera.near = 0.3; this.playerLight.shadow.camera.far = 20;
     this.playerLight.shadow.bias = -0.004; this.playerLight.shadow.normalBias = 0.03;
     // The 4 nearest torches light the room (8 on Ultra; the extra 4 are only in the scene on Ultra).
@@ -132,13 +134,14 @@ export class Game {
     // Glow (bloom) on fire, magic, eyes and projectiles. Turned off on the Low graphics setting.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 0.82);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.48, 0.45, 0.95);
     this.composer.addPass(this.bloom);
     const out = new OutputPass();
     grade(out);
     this.composer.addPass(out);
     this.motes = motes(); this.scene.add(this.motes);
     this.quality = loadQuality();
+    this.governor = new ResolutionGovernor();
     this.applyQuality();
 
     this.fx = new Fx(this.scene);
@@ -146,7 +149,7 @@ export class Game {
     this.input = { x: 0, z: 0, attack: false };
     this.paused = true;
     this.time = 0;
-    this.clock = new THREE.Clock();
+    this.lastFrameAt = performance.now();
     this.resize();
     this.bindViewport();
     this.bindContextLoss();
@@ -201,9 +204,13 @@ export class Game {
     if (this.char && !this.player?.dead && !this.wasPausedBeforeLoss) this.paused = false;
   }
 
-  setQuality(q) {
+  setQuality(q, { persist = true } = {}) {
+    if (!Object.hasOwn(GRAPHICS, q)) return;
     this.quality = q;
-    try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
+    this.governor?.reset();
+    if (persist) {
+      try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
+    }
     this.applyQuality();
     this.resize();
   }
@@ -214,6 +221,7 @@ export class Game {
     if (this.fx) this.fx.magic.scale = this.quality === "low" ? 0.45 : 1;
     if (this.renderer.shadowMap.enabled !== ultra) {
       this.renderer.shadowMap.enabled = ultra;
+      this.renderer.shadowMap.needsUpdate = true;
       // Materials compiled without shadows need rebuilding to pick them up (and the other way round).
       this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     }
@@ -231,10 +239,10 @@ export class Game {
     this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) applyMetalEnv(m); });
     // Anti-aliasing: the glow pass draws off-screen, so smooth edges have to be turned on there.
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      const n = ultra ? 4 : 0;
+      const n = ultra ? Math.min(2, this.renderer.capabilities.maxSamples || 0) : 0;
       if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
     }
-    setTextureSharpness(ultra ? this.renderer.capabilities.getMaxAnisotropy() : 4);
+    setTextureSharpness(ultra ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 4);
   }
 
   resize() {
@@ -244,19 +252,24 @@ export class Game {
     const h = Math.max(1, Math.round(vv?.height || window.innerHeight));
     document.documentElement.style.setProperty("--vvw", `${w}px`);
     document.documentElement.style.setProperty("--vvh", `${h}px`);
-    const high = this.quality !== "low", ultra = this.quality === "ultra";
-    // Follow the screen's pixel ratio, capped so a DPR-3 phone does not draw the
-    // whole dungeon at 3×. Slash ribbons and sparks stay smooth with soft textures
-    // at this resolution rather than by lifting the cap.
-    const pr = Math.min(window.devicePixelRatio || 1, ultra ? 2.5 : high ? 1.75 : 1);
-    this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
-    // Bloom works at half resolution; it's a soft glow, so that's plenty and much cheaper on phones.
-    // (Ultra runs it at full resolution.)
-    const bk = ultra ? 1 : 2;
-    this.bloom.resolution.set(Math.round((w * pr) / bk), Math.round((h * pr) / bk));
+    const pr = renderPixelRatio(w, h, window.devicePixelRatio, this.quality, this.governor.scale);
+    const sizeKey = [w, h, pr, this.quality].join("/");
+    if (this.sizeKey !== sizeKey) {
+      this.sizeKey = sizeKey;
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(w, h, false);
+      if (this.quality === "low") {
+        // Release full-size postprocessing buffers on devices that use direct rendering.
+        this.composer.setPixelRatio(1);
+        this.composer.setSize(1, 1);
+      } else {
+        this.composer.setPixelRatio(pr);
+        this.composer.setSize(w, h);
+        // setSize updates the actual bloom render targets and blur uniforms.
+        const b = GRAPHICS[this.quality].bloom;
+        this.bloom.setSize(Math.max(1, Math.round(w * pr * b)), Math.max(1, Math.round(h * pr * b)));
+      }
+    }
     this.camera.aspect = w / h;
     // Portrait screens see less sideways, so pull the camera back a bit.
     const k = w < h ? 1.5 : 1;
@@ -533,7 +546,10 @@ export class Game {
   }
 
   drawFrame() {
-    const real = Math.min(this.clock.getDelta(), 0.05);
+    const now = performance.now();
+    const frameDelta = (now - this.lastFrameAt) / 1000;
+    this.lastFrameAt = now;
+    const real = Math.min(frameDelta, 0.05);
     // Hit-stop: the world holds for a few frames so the blow reads. The camera still shakes.
     let dt = real;
     if (this.hitStop > 0) {
@@ -546,10 +562,18 @@ export class Game {
     this.frameNo = (this.frameNo || 0) + 1;
     if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
-    this.watchFrameRate(real);
+    this.watchFrameRate(frameDelta);
     if (this.level) this.updateCamera(dt, real);
     // Behind a menu nothing moves, so after two pictures the last one stays up. Saves battery.
     this.stillFrames = this.paused ? (this.stillFrames || 0) + 1 : 0;
+    // A point shadow needs six views. Keep its refresh rate near 30 Hz on fast displays.
+    if (this.quality === "ultra") {
+      this.shadowTime = (this.shadowTime || 0) + real;
+      if (this.shadowTime >= 1 / 30) {
+        this.shadowTime %= 1 / 30;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     if (this.stillFrames > 2) { /* nothing new to draw */ }
     else if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
@@ -567,20 +591,16 @@ export class Game {
   queueBasic() { this.basicBuffer = 0.25; }
   queueAbility(id) { if (!this.useAbility(id)) { const left = this.player?.cds[id] || 0; if (left > 0 && left < 0.35) { this.abilityBuffer = { id, t: 0.35 }; return true; } return false; } return true; }
 
-  // If the graphics can't keep up on this phone, step down, Ultra to High to Low (and say so).
-  // Going back up in the menu afterwards is respected.
+  // Reduce render resolution first. Only change the quality tier after sustained pressure.
+  // Automatic changes leave the player's saved preference intact.
   watchFrameRate(dt) {
-    if (this.quality === "low" || this.paused || !this.level || (this.autoLowered && this.autoLowered !== this.quality)) { this.slowFrames = 0; this.frameSamples = 0; return; }
-    this.frameSamples = (this.frameSamples || 0) + 1;
-    this.slowFrames = (this.slowFrames || 0) + (dt > 1 / 40 ? 1 : 0);
-    if (this.frameSamples >= 240) {
-      if (this.slowFrames > 150 && this.time > 6) {
-        const down = this.quality === "ultra" ? "high" : "low";
-        this.autoLowered = down;
-        this.setQuality(down);
-        this.ui.toast(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Character)`);
-      }
-      this.frameSamples = 0; this.slowFrames = 0;
+    if (this.paused || !this.level || this.time < 6) { this.governor.clearSamples(); return; }
+    const change = this.governor.sample(dt);
+    if (change?.scale) this.resize();
+    if (change?.lowerQuality && this.quality !== "low") {
+      const down = this.quality === "ultra" ? "high" : "low";
+      this.setQuality(down, { persist: false });
+      this.ui.toast?.(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Character)`);
     }
   }
 
@@ -3155,7 +3175,10 @@ function mobSwing(e, what, fallback) {
 }
 
 function loadQuality() {
-  try { return localStorage.getItem("ashen-depths-gfx") || "high"; } catch { return "high"; }
+  try {
+    const saved = localStorage.getItem("ashen-depths-gfx");
+    return Object.hasOwn(GRAPHICS, saved) ? saved : "high";
+  } catch { return "high"; }
 }
 
 function lerpAngle(a, b, t) {

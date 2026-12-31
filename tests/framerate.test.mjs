@@ -1,13 +1,61 @@
-// Slow phones step down Ultra -> High -> Low, but a setting the player picks again is left alone.
 import assert from "node:assert/strict";
+import * as THREE from "three";
+import { GRAPHICS, renderPixelRatio, ResolutionGovernor, groupStoneBox } from "../src/game/graphics.js";
+import { setTextureSharpness } from "../src/game/textures.js";
 
-// The game starts its sound as it loads, which needs these to exist.
+// Changing quality before entering a floor must not require a canvas.
+assert.doesNotThrow(() => setTextureSharpness(8));
+
+for (const quality of Object.keys(GRAPHICS)) {
+  for (const [w, h, dpr] of [[390, 844, 3], [1920, 1080, 2], [3840, 2160, 2]]) {
+    const pr = renderPixelRatio(w, h, dpr, quality);
+    assert.ok(pr <= dpr && pr <= GRAPHICS[quality].dpr);
+    assert.ok(w * h * pr * pr <= GRAPHICS[quality].pixels + 0.01);
+    assert.equal(renderPixelRatio(w, h, dpr, quality, 0.7), pr * 0.7);
+  }
+}
+const governor = new ResolutionGovernor();
+const changes = [];
+for (let i = 0; i < 1000; i++) {
+  const change = governor.sample(0.05);
+  if (change) changes.push(change);
+  if (change?.lowerQuality) break;
+}
+assert.deepEqual(changes, [{ scale: 0.85 }, { scale: 0.7 }, { lowerQuality: true }]);
+assert.equal(governor.sample(2), null);
+assert.equal(governor.scale, 0.7, "background gaps preserve the current scale");
+const recovery = [];
+for (let i = 0; i < 2500; i++) {
+  const change = governor.sample(1 / 60);
+  if (change) recovery.push(change);
+}
+assert.deepEqual(recovery, [{ scale: 0.85 }, { scale: 1 }]);
+governor.reset();
+assert.equal(governor.scale, 1);
+
+const box = new THREE.BoxGeometry(2, 3.2, 2);
+const original = box.index.array.slice();
+groupStoneBox(box);
+assert.deepEqual(box.groups.map(({ start, count, materialIndex }) => [start, count, materialIndex]), [[0, 24, 0], [24, 12, 1]]);
+assert.deepEqual([...box.index.array], [0, 1, 4, 5, 2, 3].flatMap((face) => [...original.slice(face * 6, face * 6 + 6)]));
+box.dispose();
+
+// Automatic changes must not overwrite the graphics preference saved in the menu.
 globalThis.window = globalThis.document = { addEventListener() {} };
 const { Game } = await import("../src/game/game.js");
-
-const g = { quality: "ultra", paused: false, level: {}, time: 10, ui: { toast() {} }, setQuality(q) { this.quality = q; } };
-const slow = (n) => { for (let i = 0; i < n; i++) Game.prototype.watchFrameRate.call(g, 0.05); };
-slow(240); assert.equal(g.quality, "high");
-slow(240); assert.equal(g.quality, "low");
-g.quality = "ultra"; slow(1000); assert.equal(g.quality, "ultra");
+const saved = [];
+globalThis.localStorage = { setItem: (...args) => saved.push(args) };
+const game = {
+  quality: "ultra", governor: new ResolutionGovernor(), paused: false, level: {}, time: 10,
+  ui: { toast() {} }, applyQuality() {}, resize() {}, setQuality: Game.prototype.setQuality,
+};
+for (let i = 0; i < 500; i++) Game.prototype.watchFrameRate.call(game, 0.05);
+assert.equal(game.quality, "high");
+for (let i = 0; i < 500; i++) Game.prototype.watchFrameRate.call(game, 0.05);
+assert.equal(game.quality, "low");
+assert.deepEqual(saved, []);
+game.setQuality("ultra");
+assert.deepEqual(saved, [["ashen-depths-gfx", "ultra"]]);
+game.setQuality("invalid");
+assert.equal(game.quality, "ultra");
 console.log("framerate tests passed");

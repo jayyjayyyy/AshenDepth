@@ -173,10 +173,12 @@ function makeCap(size, seed) {
 }
 
 let cache;
+let textureSharpness = 4;
 // Texture filtering: higher keeps the floor and walls sharp when seen at an angle.
 export function setTextureSharpness(n) {
-  const t = textures();
-  for (const k of ["floor", "wall", "cap"]) for (const tx of [t[k].map, t[k].normalMap]) if (tx && tx.anisotropy !== n) { tx.anisotropy = n; tx.needsUpdate = true; }
+  textureSharpness = n;
+  if (!cache) return; // Do not generate dungeon textures on the title screen.
+  for (const k of ["floor", "wall", "cap"]) for (const tx of [cache[k].map, cache[k].normalMap]) if (tx && tx.anisotropy !== n) { tx.anisotropy = n; tx.needsUpdate = true; }
 }
 
 export function textures() {
@@ -202,5 +204,6 @@ export function textures() {
   const shadowMat = share(new THREE.MeshBasicMaterial({ map: shadow, transparent: true, depthWrite: false }));
   const shadowGeo = share(new THREE.PlaneGeometry(1, 1));
   cache = { floor, wall, cap, shadow, glow, shadowMat, shadowGeo };
+  setTextureSharpness(textureSharpness);
   return cache;
 }

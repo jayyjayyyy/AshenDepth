@@ -6,6 +6,7 @@ import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
 import { dress } from "./props.js";
 import { buildWallDecor } from "./walldecor.js";
+import { groupStoneBox } from "./graphics.js";
 
 export const TILE = 2; // world units per tile
 
@@ -178,19 +179,21 @@ export class Level {
     const inBoss = (x, y) => boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
 
     const isFloor = (x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h && m.tiles[y * m.w + x] === FLOOR;
-    const floorGeo = new THREE.BoxGeometry(TILE, 0.2, TILE);
+    // The camera is above the floor. Only its top face is visible.
+    const floorGeo = new THREE.PlaneGeometry(TILE, TILE).rotateX(-Math.PI / 2);
     const floorMat = weather(new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 }), "floor");
     if (hFloors.length) {
       const sm = new THREE.InstancedMesh(floorGeo, floorMat, hFloors.length);
       hFloors.forEach(([x, y], k) => {
-        dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1); dummy.updateMatrix(); sm.setMatrixAt(k, dummy.matrix);
+        dummy.position.set(x * TILE + 1, 0, y * TILE + 1); dummy.updateMatrix(); sm.setMatrixAt(k, dummy.matrix);
         const v = 0.85 + rng() * 0.15; col.setRGB(1.0 * v, 0.86 * v, 0.6 * v); sm.setColorAt(k, col);
       });
+      sm.receiveShadow = true;
       this.crackGroup.add(sm);
     }
     const floorMesh = new THREE.InstancedMesh(floorGeo, floorMat, floors.length);
     floors.forEach(([x, y], k) => {
-      dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1);
+      dummy.position.set(x * TILE + 1, 0, y * TILE + 1);
       dummy.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2); // 4 orientations so the slabs don't visibly repeat
       dummy.updateMatrix(); dummy.rotation.y = 0;
       floorMesh.setMatrixAt(k, dummy.matrix);
@@ -212,7 +215,8 @@ export class Level {
     // Walls: cut-stone faces, dark capstones on top (what the overhead camera mostly sees).
     const faceMat = weather(new THREE.MeshStandardMaterial({ map: tex.wall.map, normalMap: tex.wall.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92 }), "wall");
     const capMat = weather(new THREE.MeshStandardMaterial({ map: tex.cap.map, normalMap: tex.cap.normalMap, roughness: 0.95 }), "cap");
-    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], walls.length);
+    const wallGeo = groupStoneBox(new THREE.BoxGeometry(TILE, 3.2, TILE));
+    const wallMesh = new THREE.InstancedMesh(wallGeo, [faceMat, capMat], walls.length);
     walls.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix();
       wallMesh.setMatrixAt(k, dummy.matrix);
@@ -224,7 +228,7 @@ export class Level {
     wallMesh.castShadow = wallMesh.receiveShadow = true;
     this.group.add(wallMesh);
     if (hWalls.length) {
-      const hw = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], hWalls.length);
+      const hw = new THREE.InstancedMesh(wallGeo, [faceMat, capMat], hWalls.length);
       hWalls.forEach(([x, y], k) => {
         dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix(); hw.setMatrixAt(k, dummy.matrix);
         const v = 0.82 + rng() * 0.18; col.setRGB(v, 0.94 * v, 0.86 * v); hw.setColorAt(k, col);
@@ -248,8 +252,8 @@ export class Level {
       }
     }
     if (pillarSpots.length) {
-      const pillarGeo = new THREE.BoxGeometry(0.62, 3.25, 0.62);
-      const pillars = new THREE.InstancedMesh(pillarGeo, [faceMat, faceMat, capMat, capMat, faceMat, faceMat], pillarSpots.length);
+      const pillarGeo = groupStoneBox(new THREE.BoxGeometry(0.62, 3.25, 0.62));
+      const pillars = new THREE.InstancedMesh(pillarGeo, [faceMat, capMat], pillarSpots.length);
       const plinth = new THREE.InstancedMesh(new THREE.BoxGeometry(0.82, 0.35, 0.82), capMat, pillarSpots.length * 2);
       pillarSpots.forEach(([px, pz], k) => {
         dummy.position.set(px, 1.62, pz); dummy.updateMatrix(); pillars.setMatrixAt(k, dummy.matrix);
