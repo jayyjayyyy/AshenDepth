@@ -264,6 +264,7 @@ Until you add your own key, APKs are signed with a shared test key (`android/app
    `keytool -genkeypair -v -keystore ashen-release.jks -alias ashen -keyalg RSA -keysize 2048 -validity 10000`
 3. Turn the file into text: `base64 -w0 ashen-release.jks` on Linux, or `base64 -i ashen-release.jks` on a Mac.
 4. In this repo on GitHub, open **Settings → Secrets and variables → Actions** and add four secrets: `ASHEN_KEYSTORE_BASE64` (the text from step 3), `ASHEN_KEYSTORE_PASSWORD`, `ASHEN_KEY_ALIAS` (`ashen`), and `ASHEN_KEY_PASSWORD` (the same password unless you chose a different one).
-5. The next build signs with your key. Uninstall the old app, install the new APK, and restore your code.
+5. Put the new key's SHA-256 fingerprint (`keytool -list -v -keystore ashen-release.jks`, lowercase, no colons) in `KEY` in `tools/check-apk.sh`. That check stops any build that wouldn't install over the last one, so it has to know the change is on purpose.
+6. The next build signs with your key. Uninstall the old app, install the new APK, and restore your code.
 
 To sign a build on your own computer, set `ASHEN_KEYSTORE_FILE` to the path of your `.jks` file plus the same three password and alias settings before running Gradle.

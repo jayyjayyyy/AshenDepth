@@ -1,6 +1,9 @@
 apply plugin: 'com.android.application'
 
-// The GitHub build sets BUILD_NUMBER so each new APK installs over the last one.
+// The GitHub build sets BUILD_NUMBER so each new APK installs over the last one. Android refuses an
+// APK whose versionCode is lower than the installed one, and GitHub's count starts again at 1 in a
+// new repo or if android.yml is renamed (it did on 2026-12-12). The 1000 puts every build above
+// those older ones: if the count ever restarts again, raise it by another 1000.
 def buildNumber = (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
 
 android {
@@ -10,7 +13,7 @@ android {
         applicationId "com.jayyjayyyy.ashendepths"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode buildNumber
+        versionCode 1000 + buildNumber
         versionName "0.2.${buildNumber}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
