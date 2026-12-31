@@ -19,7 +19,7 @@ import { ASCENSION_RULES, ASCENSION_GOAL, unlockedAscension, ascensionMods } fro
 import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.js";
 import { DIFFICULTIES, DIFFICULTY_ORDER, difficulty } from "../data/difficulty.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext, normalizeCharacter } from "../game/progression.js";
-import { loadSave, clearSave, exportBackup, readBackup, importBackup } from "../game/save.js";
+import { loadSave, loadFloorSave, saveLostEmbers, clearSave, exportBackup, readBackup, importBackup } from "../game/save.js";
 import { ensureModels, keysForHero } from "../game/models.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
@@ -89,11 +89,11 @@ export class Menus {
   openTitle() {
     this.hud.show(false);
     let save = null, c = null;
-    try { save = loadSave(); c = save?.char && CLASSES[save.char.classId] ? save.char : null; } catch { save = null; c = null; }
+    try { save = loadFloorSave() || loadSave(); c = save?.char && CLASSES[save.char.classId] ? save.char : null; } catch { save = null; c = null; }
     this.render(`
       <div class="logo">ASHEN DEPTHS</div>
       <div class="tag">Descend · Fight · Rest by the fire</div>
-      ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · Floor ${c.floor} bonfire</span></button>` : ""}
+      ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · ${loadFloorSave() ? `Start of floor ${c.floor}` : `Floor ${c.floor} bonfire`}</span></button>` : ""}
       <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
       <button class="btn" data-act="codex">Codex</button>
       <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Today's best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same dungeon for everyone today"; })()}</span></button>
@@ -104,9 +104,10 @@ export class Menus {
     this.on("[data-act=backup]", () => this.openBackup());
     this.on("[data-act=continue]", () => {
       try {
-        const fresh = loadSave();
+        const fresh = loadFloorSave() || loadSave();
         const hero = normalizeCharacter(fresh?.char ? structuredClone(fresh.char) : null);
         if (!hero) { this.openTitle(); return; }
+        if (fresh.lost) saveLostEmbers(fresh.lost);
         this.startGame(hero);
       } catch { this.openTitle(); }
     });
@@ -189,7 +190,7 @@ export class Menus {
       ["Move", "Left stick"], ["Attack", "X or RT (hold to repeat)"], ["Abilities", "Y, B and RB (they cost MP)"], ["Legendary skill", "LT"], ["Jester card", "LB"], ["Interact", "A (doors, chests, traders, bonfires)"], ["Potions", "D-pad left heals, right restores MP"], ["Map and menu", "D-pad up for the big map, Menu for skills, gear and settings"]);
     this.render(`<div class="panel" style="max-width:460px"><div class="panel-head"><h2>How to play</h2></div><div class="panel-body">
       <div class="stats-list guide">${rows.map(([a, b]) => `<b>${a}</b><span>${b}</span>`).join("")}</div>
-      <p class="empty-note">Go down floor by floor. Every 5th floor has a bonfire: rest there to heal and save. If you die, you go back to your last bonfire.</p>
+      <p class="empty-note">Go down floor by floor. Every 5th floor has a bonfire: rest there to heal and save. If you die, you go back to your last bonfire. If you close the game, you carry on from the start of the floor you were on.</p>
       <div style="text-align:center"><button class="btn primary" data-act="ok">Got it</button></div></div></div>`, "dim");
     this.on("[data-act=ok]", () => { try { localStorage.setItem("ashen-depths-guide-v1", "1"); } catch { /* ignore */ } done(); });
   }
@@ -279,9 +280,9 @@ export class Menus {
       this.on("[data-act=yes]", () => { recordDaily(g.daily, { floor: g.floor, bossKills: g.char.bossKills || 0, kills: g.char.kills }, g.char.classId); g.clearFloor(); g.char = null; this.openTitle(); });
       return;
     }
-    const save = loadSave();
+    const save = loadFloorSave() || loadSave();
     this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
-      <p>${save ? `You'll return to your last bonfire (floor ${save.char.floor}). Progress since then is lost.` : "You haven't rested at a bonfire yet, so this run will be lost."}</p>
+      <p>${loadFloorSave() ? `Continue will bring you back to the start of floor ${save.char.floor}. Anything you've done on this floor is lost.` : save ? `Continue will bring you back to the bonfire on floor ${save.char.floor}.` : "This device couldn't save, so this run will be lost."}</p>
       <button class="btn" data-act="no">Keep playing</button><button class="btn primary" data-act="yes">Quit to title</button></div></div>`, "dim", true);
     this.on("[data-act=no]", () => this.openPause());
     this.on("[data-act=yes]", () => { this.game.clearFloor(); this.game.char = null; this.openTitle(); });

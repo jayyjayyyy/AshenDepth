@@ -8,6 +8,7 @@ export function disposeObject(root) {
   if (!root) return;
   root.removeFromParent();
   root.traverse((n) => {
+    n.skeleton?.dispose(); // its bone texture; every animated model has its own
     if (n.geometry && !SHARED.has(n.geometry)) n.geometry.dispose();
     const mats = n.material ? (Array.isArray(n.material) ? n.material : [n.material]) : [];
     for (const m of mats) if (!SHARED.has(m)) m.dispose();

@@ -22,7 +22,7 @@ import { POKE_LINES } from "../data/trader.js";
 import { music } from "./music.js";
 import { ascensionMods, clearAscension, ASCENSION_GOAL } from "../data/ascension.js";
 import { recordKill, recordBest } from "../data/codex.js";
-import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
+import { saveGame, saveFloor, clearFloorSave, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
@@ -224,6 +224,7 @@ export class Game {
   }
 
   resize() {
+    this.stillFrames = 0; // resizing wipes the picture
     const vv = window.visualViewport;
     const w = Math.max(1, Math.round(vv?.width || window.innerWidth));
     const h = Math.max(1, Math.round(vv?.height || window.innerHeight));
@@ -359,6 +360,7 @@ export class Game {
     if (banked) this.later(2.6, () => this.ui.banner(`Level ${this.char.level}!`, `+${banked} skill point${banked > 1 ? "s" : ""} · open the menu to spend`));
     this.level.reveal(p.pos);
     this.cam = null;
+    if (!this.daily) saveFloor(this.char);
     this.ui.onFloor(this);
     if (n === ASCENSION_GOAL && !this.daily && !this.char.run?.goal) {
       if (this.char.run) this.char.run.goal = true;
@@ -369,6 +371,7 @@ export class Game {
   }
 
   clearFloor() {
+    this.stillFrames = 0;
     if (!this.level) return;
     for (const e of this.enemies) { e.avatar.dispose(); disposeObject(e.bar); }
     for (const c of this.corpses || []) c.avatar.dispose();
@@ -527,7 +530,10 @@ export class Game {
     if (!this.paused && this.level) this.update(dt);
     this.watchFrameRate(real);
     if (this.level) this.updateCamera(dt, real);
-    if (this.quality !== "low") this.composer.render(dt);
+    // Behind a menu nothing moves, so after two pictures the last one stays up. Saves battery.
+    this.stillFrames = this.paused ? (this.stillFrames || 0) + 1 : 0;
+    if (this.stillFrames > 2) { /* nothing new to draw */ }
+    else if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     if (this.level) this.ui.frame(this, dt);
   }
@@ -1912,6 +1918,7 @@ export class Game {
   die() {
     const p = this.player;
     this.char.hp = 0; p.dead = true;
+    if (!this.daily) clearFloorSave(); // death still sends you back to the bonfire
     resetStreak(this.streak);
     if (this.char.run) this.char.run.killer = this.lastHitBy || "the Depths";
     this.newBest = !this.daily && recordBest(this.char.classId, this.char.difficulty, this.floor);

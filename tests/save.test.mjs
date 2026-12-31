@@ -13,7 +13,7 @@ const mk = (init = {}) => {
 };
 
 globalThis.localStorage = mk();
-const { loadSave, saveGame } = await import("../src/game/save.js");
+const { loadSave, saveGame, saveFloor, loadFloorSave, saveLostEmbers, clearSave } = await import("../src/game/save.js");
 const { normalizeCharacter, computeStats, newCharacter } = await import("../src/game/progression.js");
 
 assert.equal(loadSave(), null, "empty storage");
@@ -48,5 +48,16 @@ assert.equal(normalizeCharacter({ classId: "nope" }), null);
 const hero = newCharacter("samurai");
 assert.equal(saveGame(hero), true);
 assert.equal(loadSave().char.classId, "samurai");
+
+// Closing the app mid-run: the floor save is separate from the bonfire save, and resting or a new game clears it.
+saveLostEmbers({ floor: 7, amount: 12 });
+saveFloor({ ...hero, floor: 7 });
+assert.equal(loadFloorSave().char.floor, 7);
+assert.deepEqual(loadFloorSave().lost, { floor: 7, amount: 12 }, "embers waiting on the floor come back too");
+assert.equal(loadSave().char.floor, 1, "the bonfire save is untouched");
+saveGame({ ...hero, floor: 10 });
+assert.equal(loadFloorSave(), null, "resting replaces it");
+saveFloor(hero); clearSave();
+assert.equal(loadFloorSave(), null, "a new game removes it");
 
 console.log("save tests passed");

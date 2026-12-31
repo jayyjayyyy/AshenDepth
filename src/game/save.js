@@ -1,18 +1,27 @@
 import { normalizeCharacter } from "./progression.js";
 
-// Progress is saved only at bonfires (every 5th floor). Quitting mid-floor
-// brings you back to the last bonfire you rested at.
+// The real save is made at bonfires (every 5th floor): dying brings you back to the last one.
+// The floor save is made on the way into each floor, so closing the app or a crash costs one
+// floor at most. Dying or resting removes it.
 const KEY = "ashen-depths-save-v1";
+const FLOOR_KEY = "ashen-depths-floor-save";
 const LOST_KEY = "ashen-depths-lost-embers";
 
 export function saveGame(char) {
-  try { localStorage.setItem(KEY, JSON.stringify({ version: 1, savedAt: Date.now(), char })); return true; }
+  try { localStorage.setItem(KEY, JSON.stringify({ version: 1, savedAt: Date.now(), char })); clearFloorSave(); return true; }
   catch { return false; }
 }
 
-export function loadSave() {
+// Embers lying on a floor go in too, so picking them up and then closing the app doesn't lose them.
+export function saveFloor(char) {
+  try { localStorage.setItem(FLOOR_KEY, JSON.stringify({ version: 1, savedAt: Date.now(), char, lost: loadLostEmbers() })); } catch { /* ignore */ }
+}
+export const loadFloorSave = () => loadSave(FLOOR_KEY);
+export function clearFloorSave() { try { localStorage.removeItem(FLOOR_KEY); } catch { /* ignore */ } }
+
+export function loadSave(key = KEY) {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data?.char || typeof data.char !== "object") return null;
@@ -25,7 +34,7 @@ export function loadSave() {
   } catch { return null; }
 }
 
-export function clearSave() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } clearLostEmbers(); }
+export function clearSave() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } clearFloorSave(); clearLostEmbers(); }
 
 // Embers dropped when you die: { floor, amount }. Only one pile exists; dying again replaces it.
 export function saveLostEmbers(pile) { try { localStorage.setItem(LOST_KEY, JSON.stringify(pile)); } catch { /* ignore */ } }
@@ -63,7 +72,7 @@ export function readBackup(code) {
   if (!data || typeof data !== "object") return { ok: false, why: "That code has nothing in it." };
   const keys = Object.keys(data).filter((k) => k.startsWith(PREFIX) && typeof data[k] === "string");
   let char = null;
-  try { char = normalizeCharacter(JSON.parse(data[KEY] || "null")?.char) || null; } catch { /* ignore */ }
+  try { char = normalizeCharacter(JSON.parse(data[FLOOR_KEY] || data[KEY] || "null")?.char) || null; } catch { /* ignore */ }
   return { ok: true, keys, data, savedAt: parsed.at || null, char };
 }
 
