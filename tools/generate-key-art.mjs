@@ -32,7 +32,8 @@ const splashB64 = await readFile(
 // passes --force. Delete node_modules/.cache/key-art.stamp to redo.
 const stampPath = path.join(root, 'node_modules', '.cache', 'key-art.stamp');
 const artHash = createHash('sha256').update(artB64).update(splashB64).digest('hex');
-if (!process.argv.includes('--force') && existsSync(stampPath)) {
+const titleArt = path.join(root, 'public', 'title-art.webp');
+if (!process.argv.includes('--force') && existsSync(stampPath) && existsSync(titleArt)) {
   const stamp = await readFile(stampPath, 'utf8').catch(() => '');
   if (stamp.trim() === artHash) {
     console.log('generate-key-art: up to date, skipping (use --force to redo)');
@@ -150,6 +151,10 @@ for (const name of ['splash.png', 'splash-dark.png']) {
   await writeFile(path.join(root, 'assets', name), splashPng);
   written++;
 }
+
+// Backdrop of the title screen. The art has rounded black corners, so trim the edge.
+const { width: side } = await sharp(art).metadata(), trim = Math.round(side * 0.04);
+await sharp(await sharp(art).extract({ left: trim, top: trim, width: side - trim * 2, height: side - trim * 2 }).toBuffer()).resize(1100).webp({ quality: 74 }).toFile(titleArt);
 
 await mkdir(path.dirname(stampPath), { recursive: true });
 await writeFile(stampPath, artHash + '\n');

@@ -1,7 +1,9 @@
 // Illustrated HUD icons. Each one is a small ARPG picture in the hero's color:
 // a metal or body gradient (highlight, midtone, shadow), a bevel rim, and the
 // details that make the weapon or spell readable at phone size.
-// Menus keep the text glyphs in abilities.js.
+
+import { CLASSES } from "../data/classes.js";
+import { CLASS_GEAR, itemType } from "../data/items.js";
 
 const f = (n) => (Math.round(n * 100) / 100).toString();
 
@@ -504,4 +506,20 @@ export function abilitySvg(id) {
 
 export function potionSvg(kind) {
   return kind === "mp" ? ICONS.potion_mp : ICONS.potion_hp;
+}
+
+// Gear in lists: a weapon looks like the hero's who carries that type; armor and trinkets have their own.
+const GEAR = {
+  armor: painted("gear_armor", `
+    ${P("M 20 10 L 27 14 H 37 L 44 10 L 56 18 L 52 32 L 46 30 V 46 L 32 56 L 18 46 V 30 L 12 32 L 8 18 Z")}
+  `, edge("M 22 16 L 14 21", 1.6, 0.8) + ink("M 32 18 V 52 M 20 32 C 26 36, 38 36, 44 32 M 21 42 L 32 48 L 43 42"), "metal"),
+  accessory: painted("gear_accessory", `
+    ${P("M 32 24 A 17 17 0 1 0 32.01 24 Z M 32 31 A 10 10 0 1 1 31.99 31 Z")}
+    ${P("M 22 12 L 28 6 H 36 L 42 12 L 32 25 Z")}
+  `, edge("M 26 12 L 30 8", 1.6, 0.9) + ink("M 22 12 H 42 M 28 6 L 32 25 L 36 6"), "metal"),
+};
+export function gearSvg(item) {
+  if (item.slot !== "weapon") return GEAR[item.slot] || GEAR.accessory;
+  const type = itemType(item), id = Object.keys(CLASS_GEAR).find((c) => CLASS_GEAR[c].weapon.includes(type));
+  return abilitySvg(CLASSES[id]?.basic || "greatsword_cleave");
 }

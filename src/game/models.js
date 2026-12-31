@@ -9,6 +9,7 @@ import { MOBS, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
 import { Motion, Ragdoll, readModel } from "./motion.js";
 import { rigCloth, ClothSim } from "./cloth.js";
+import { WeaponGuard, measureBody } from "./weaponguard.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
 // Characters are built-in stand-in models until a real model is listed in
@@ -1385,7 +1386,7 @@ export class Avatar {
       w.scale.setScalar(k);
       if (item.rot) w.rotation.set(item.rot[0], item.rot[1], item.rot[2]);
       const palm = item.palm ?? 0.08;
-      w.position.set(0, palm * k, 0);
+      if (item.pos) w.position.fromArray(item.pos).multiplyScalar(k); else w.position.set(0, palm * k, 0);
       w.name = "held-weapon";
       // Shields stay on the arm. Blades, bows and staves leave a trail from the tip (+Y).
       w.userData.trail = !/shield/i.test(item.weapon);
@@ -1402,6 +1403,9 @@ export class Avatar {
       held.push({ node: w, bone: item.bone, weapon: item.weapon, tip });
     }
     this.motion.bindWeapons(held);
+    const file = glbCache[this.key];
+    if (file.userData.shape === undefined) file.userData.shape = measureBody(model, this.key);
+    if (file.userData.shape && held.length) this.motion.guard = new WeaponGuard(model, file.userData.shape, held, !!this.motion.grip);
     this.ranged = held.some((x) => /bow|staff/.test(x.weapon));
   }
 

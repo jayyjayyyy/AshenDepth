@@ -30,7 +30,7 @@ async function openGame(page) {
 async function start(page, hero, floor = 1) {
   await page.evaluate(() => window.__unlockAll());
   await page.locator("[data-act=new]").click();
-  if (hero !== (await page.locator("#hero-pick").inputValue())) await page.locator("#hero-pick").selectOption(hero);
+  await page.locator(`[data-hero=${hero}]`).click();
   await page.locator("[data-act=go]").click();
   await page.waitForFunction(() => window.__game.level && !window.__game.paused);
   if (floor !== 1) await page.evaluate((n) => window.__game.enterFloor(n), floor);

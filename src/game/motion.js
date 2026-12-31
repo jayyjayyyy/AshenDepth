@@ -209,8 +209,10 @@ export class Motion {
 
   // After weapons are in hand: does the free hand belong on the weapon too?
   bindWeapons(items) {
-    this.grip = null; this.weapons = items;
+    this.grip = null; this.guard = null; this.staff = null; this.weapons = items;
     if (!this.rig?.human) return;
+    const st = items.find((x) => /staff/.test(x.weapon));
+    if (st) this.staff = { side: st.bone === "RightHand" ? "Right" : "Left", w: 0 };
     if (items.length !== 1 || !/hammer|staff|axe|runeblade|fallen_blade|ogre_weapon|revenant_blade/i.test(items[0].weapon)) return;
     const right = items[0].bone === "RightHand";
     this.grip = { weapon: items[0].node, tip: items[0].tip, hand: right ? "Left" : "Right", w: 0 };
@@ -521,6 +523,8 @@ export class Motion {
 
     if (this.info.ground) this.plant(dt, legLen, hipX, hipZ, fwd);
     else for (const L of legs) { refresh(L.up); refresh(L.low); refresh(L.foot); }
+    if (this.staff) this.carryStaff(dt, by, right, fwd);
+    this.guard?.update(dt);
     if (this.grip) this.holdWeapon(dt, by, fwd);
   }
 
@@ -598,6 +602,24 @@ export class Motion {
       if (L.toe) refresh(L.toe);
     });
     this.sink += (clamp(short, 0, 0.13) - this.sink) * (1 - Math.exp(-dt * 14));
+  }
+
+  // Between swings a staff is carried upright in front of the shoulder, not laid across the belly.
+  carryStaff(dt, by, right, fwd) {
+    const T = this.staff, S = T.side;
+    T.w += ((this.swing ? 0 : 1) - T.w) * (1 - Math.exp(-dt * (this.swing ? 22 : 7)));
+    if (T.w < 0.02) return;
+    const arm = by[`${S}Arm`], fore = by[`${S}ForeArm`], hand = by[`${S}Hand`];
+    const at = worldPos(hand, new THREE.Vector3()), sh = worldPos(arm, _a), reach = sh.distanceTo(worldPos(fore, _b)) + _b.distanceTo(at);
+    const spot = (this._spot ||= new THREE.Vector3()).copy(sh).addScaledVector(UP, -0.5 * reach)
+      .addScaledVector(fwd, 0.55 * reach).addScaledVector(right, (S === "Right" ? -0.3 : 0.3) * reach); // the right hand is on -X
+    solveTwoBone(arm, fore, hand, spot.lerp(at, 1 - T.w), (this._elbow ||= new THREE.Vector3()).copy(fwd).multiplyScalar(-0.6).sub(UP));
+    // The staff runs along the hand's +Z (thumb side) and the fingers along +Y: thumb up, fist following the forearm.
+    const up = _v3.copy(UP).addScaledVector(fwd, 0.12).normalize();
+    const along = _v.subVectors(worldPos(hand, _c), worldPos(fore, _b)).addScaledVector(fwd, 0.2 * reach);
+    along.addScaledVector(up, -along.dot(up)).normalize();
+    _q.setFromRotationMatrix(_m.makeBasis(_v2.crossVectors(along, up), along, up));
+    setWorldQuat(hand, worldQuat(hand, new THREE.Quaternion()).slerp(_q, T.w));
   }
 
   // Hand IK: the free hand closes on the shaft when the clip already brings it close.

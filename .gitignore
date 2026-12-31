@@ -32,6 +32,7 @@ dist/
 # Generated from assets/key-art.webp.b64 by tools/generate-key-art.mjs
 assets/splash.png
 assets/splash-dark.png
+public/title-art.webp
 
 # OS / editors
 .DS_Store
