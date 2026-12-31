@@ -66,7 +66,18 @@ export class Level {
     return true;
   }
 
-  // Breadth-first distance field from the player's tile; enemies walk downhill on it.
+  // Can a body of radius r walk straight from a to b? Only the last bit, within reach of b, may be tight.
+  canWalk(a, b, r) {
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), n = Math.ceil(d / 0.4);
+    for (let i = 1; i < n; i++) {
+      const x = a.x + (dx * i) / n, z = a.z + (dz * i) / n;
+      if (d - (d * i) / n > r + 0.5 ? !this.fits(x, z, r) : this.isWall(x, z)) return false;
+    }
+    return true;
+  }
+
+  // Distance field from the player's tile; enemies walk downhill on it. Tiles beside a wall cost
+  // more, so wide bodies keep to the middle of corridors instead of scraping round corners.
   updateFlow(pos) {
     const { tx, ty } = this.tileAt(pos.x, pos.z);
     const m = this.map, start = ty * m.w + tx;
@@ -74,34 +85,45 @@ export class Level {
     this.flowFrom = start;
     this.flow.fill(-1);
     if (this.isWallTile(tx, ty)) return;
-    const q = new Int32Array(m.w * m.h); let h = 0, t = 0;
-    q[t++] = start; this.flow[start] = 0;
-    while (h < t) {
-      const i = q[h++], x = i % m.w, y = (i / m.w) | 0, d = this.flow[i];
-      if (d > 60) continue;
+    this.flow[start] = 0;
+    const rings = [[start]]; // rings[d]: tiles found at distance d
+    for (let d = 0; d < rings.length && d <= 120; d++) for (const i of rings[d] || []) {
+      if (this.flow[i] !== d) continue; // a shorter way was found since
+      const x = i % m.w, y = (i / m.w) | 0;
       for (const [ox, oy] of DIRS4) {
         const nx = x + ox, ny = y + oy, ni = ny * m.w + nx;
-        if (this.isWallTile(nx, ny) || this.flow[ni] >= 0) continue;
-        this.flow[ni] = d + 1; q[t++] = ni;
+        if (this.isWallTile(nx, ny)) continue;
+        const nd = d + (DIRS8.some(([ax, ay]) => this.isWallTile(nx + ax, ny + ay)) ? 3 : 1);
+        if (this.flow[ni] >= 0 && this.flow[ni] <= nd) continue;
+        this.flow[ni] = nd; (rings[nd] ||= []).push(ni);
       }
     }
   }
-  flowDist(pos) { const { tx, ty } = this.tileAt(pos.x, pos.z); return this.flow[ty * this.map.w + tx]; }
-  // Direction (unit x,z) an enemy at pos should walk to approach the player.
-  flowDir(pos) {
-    const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
-    const here = this.flow[ty * m.w + tx];
+  // The next tile downhill from (tx, ty), or null at the player's own tile.
+  flowNext(tx, ty) {
+    const m = this.map, here = this.flow[ty * m.w + tx];
     let best = null, bestD = here < 0 ? 9999 : here;
     for (const [ox, oy] of DIRS8) {
       const nx = tx + ox, ny = ty + oy;
       if (this.isWallTile(nx, ny)) continue;
       if (ox && oy && (this.isWallTile(tx + ox, ty) || this.isWallTile(tx, ty + oy))) continue;
       const d = this.flow[ny * m.w + nx];
-      if (d >= 0 && d < bestD) { bestD = d; best = [nx, ny]; }
+      if (d >= 0 && d < bestD) { bestD = d; best = { tx: nx, ty: ny }; }
     }
-    if (!best) return null;
-    const c = this.tileCenter(best[0], best[1]);
-    const dx = c.x - pos.x, dz = c.z - pos.z, l = Math.hypot(dx, dz) || 1;
+    return best;
+  }
+  // Direction (unit x,z) a body of radius r at pos should walk to reach the player: toward the
+  // furthest point on its route that it can walk straight to, so it cuts corners cleanly.
+  flowDir(pos, r = 0.5) {
+    const { tx, ty } = this.tileAt(pos.x, pos.z);
+    let next = this.flowNext(tx, ty), aim = null;
+    for (let i = 0; next && i < 6; i++, next = this.flowNext(next.tx, next.ty)) {
+      const c = this.tileCenter(next.tx, next.ty);
+      if (!this.canWalk(pos, c, r)) { aim ||= c; break; }
+      aim = c;
+    }
+    if (!aim) return null;
+    const dx = aim.x - pos.x, dz = aim.z - pos.z, l = Math.hypot(dx, dz) || 1;
     return { x: dx / l, z: dz / l };
   }
 
