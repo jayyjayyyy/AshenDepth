@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { share, disposeObject } from "./dispose.js";
+import { Magic } from "./magic.js";
 
 // Short-lived visual effects: slash arcs, shockwaves, warning circles, sparks, embers.
 export class Fx {
@@ -8,6 +9,7 @@ export class Fx {
     this.items = [];
     this.projGeo = share(new THREE.SphereGeometry(1, 12, 10));
     this.embers = this.makeEmbers();
+    this.magic = new Magic(scene); // spells: charge, core, trail, burst, aftermath, ash
   }
 
   add(mesh, life, update) { this.scene.add(mesh); this.items.push({ mesh, life, max: life, update }); return mesh; }
@@ -417,6 +419,7 @@ export class Fx {
         this.items.splice(i, 1);
       }
     }
+    this.magic.update(dt);
     const e = this.embers;
     for (let i = 0; i < e.n; i++) {
       e.pos[i * 3 + 1] += e.vel[i] * dt;
@@ -429,6 +432,7 @@ export class Fx {
   clear() {
     for (const it of this.items) disposeObject(it.mesh);
     this.items = [];
+    this.magic.clear();
   }
 }
 

@@ -11,7 +11,7 @@
     "build": "vite build",
     "postbuild": "node tools/compress-models.mjs dist/models",
     "preview": "vite preview --host",
-    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs && node tests/backup.test.mjs && node tests/save.test.mjs && node tests/models.test.mjs && node tests/motion.test.mjs && node tests/animated-splash.test.mjs && node tests/gamepad.test.mjs && node tests/framerate.test.mjs",
+    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs && node tests/streak.test.mjs && node tests/backup.test.mjs && node tests/save.test.mjs && node tests/models.test.mjs && node tests/motion.test.mjs && node tests/magic.test.mjs && node tests/animated-splash.test.mjs && node tests/gamepad.test.mjs && node tests/framerate.test.mjs",
     "android": "npm run build && npx cap sync android && npx cap open android",
     "ios": "npm run build && npx cap sync ios && npx cap open ios"
   },
