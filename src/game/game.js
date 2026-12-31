@@ -360,7 +360,7 @@ export class Game {
     if (wolves) this.later(0.4, () => { if (this.player && !this.player.dead) this.summonWolves(wolves); });
     // XP saved up while capped on the last floor turns into levels now.
     const banked = gainXp(this.char, 0, n);
-    if (banked) this.later(2.6, () => this.ui.banner(`Level ${this.char.level}!`, `+${banked} skill point${banked > 1 ? "s" : ""} · open the menu to spend`));
+    if (banked) this.later(2.6, () => this.levelUp(banked));
     this.level.reveal(p.pos);
     this.cam = null;
     if (!this.daily) saveFloor(this.char);
@@ -374,6 +374,8 @@ export class Game {
   }
 
   clearFloor() {
+    this.slowMo = 0;
+    this.ui.clearBanners?.();
     this.stillFrames = 0;
     if (!this.level) return;
     for (const e of this.enemies) { e.avatar.dispose(); disposeObject(e.bar); }
@@ -528,6 +530,8 @@ export class Game {
       if (this.hitStop < 0) this.hitStop = 0;
       dt = 0;
     }
+    // A boss's last moment plays slowly.
+    if (this.slowMo > 0 && !this.paused) { this.slowMo -= real; dt *= 0.35; }
     this.frameNo = (this.frameNo || 0) + 1;
     if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
@@ -727,7 +731,7 @@ export class Game {
         while (this.level.isWall(e.pos.x, e.pos.z) && guard++ < 20) e.pos.lerp(c, 0.15);
       }
       this.boss.asleep = false; this.boss.aggro = true; this.boss.actionCd = 1.8;
-      music.setMood("boss"); music.vibrate(150);
+      music.setMood("boss"); music.vibrate(150); sfx.play("gate");
       this.ui.setBoss(this.boss);
       this.ui.banner(this.boss.name, "The doors slam shut behind you!");
       this.shake = 0.4;
@@ -779,7 +783,7 @@ export class Game {
     const hadPacts = this.char.pacts?.length;
     this.char.pacts = [];
     const fade = hadPacts ? " Your shrine pacts fade." : "";
-    this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8);
+    this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8); sfx.play("heal");
     // Daily runs never overwrite your real save.
     if (this.daily) { this.ui.toast(`Rested. Health and MP restored. (Daily runs aren't saved.)${fade}`); return true; }
     const ok = saveGame(this.char);
@@ -1000,7 +1004,7 @@ export class Game {
   takeRelic(id) {
     if (!RELICS[id] || this.char.relics.includes(id)) return;
     this.char.relics.push(id);
-    this.track("relics");
+    this.track("relics"); sfx.play("loot");
     this.ui.banner(`${RELICS[id].icon} ${RELICS[id].name}`, RELICS[id].desc);
   }
 
@@ -1515,7 +1519,7 @@ export class Game {
     if (kind === "hp" && ch.hp >= st.hp) return this.ui.toast("Health is already full");
     if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
     ch.potions[kind]--;
-    p.potionCd = 1;
+    p.potionCd = 1; sfx.play("potion");
     const pm = difficulty(ch.difficulty).potionMul * st.mods.potionMul * this.asc.healMul;
     if (ch.run) ch.run.potions++;
     if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * (this.curseDef.potionMul || 1) * pm; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
@@ -1705,6 +1709,7 @@ export class Game {
     pile.mesh.position.y = 0.8 + Math.sin(this.time * 3) * 0.15;
     if (p.dead || dist2(pile.pos, p.pos) > 1.6) return;
     this.char.embers = (this.char.embers || 0) + pile.amount;
+    sfx.play("ember");
     this.ui.banner("Embers recovered", `+${pile.amount} ✹`);
     this.fx.sparks(V(pile.pos.x, pile.pos.z), 0xff8a3a, 16, 6);
     disposeObject(pile.mesh);
@@ -1953,7 +1958,7 @@ export class Game {
 
   die() {
     const p = this.player;
-    this.char.hp = 0; p.dead = true;
+    this.char.hp = 0; p.dead = true; sfx.play("fallen");
     if (!this.daily) clearFloorSave(); // death still sends you back to the bonfire
     resetStreak(this.streak);
     if (this.char.run) this.char.run.killer = this.lastHitBy || "the Depths";
@@ -2048,16 +2053,19 @@ export class Game {
       this.capNoticeFloor = this.floor;
       this.ui.toast(`Level ${ch.level} is the most you can reach on floor ${this.floor}. Your XP is saved; go deeper to level up.`);
     }
-    if (lv) {
-      this.ui.banner(`Level ${ch.level}!`, `+${lv} skill point${lv > 1 ? "s" : ""} · open the menu to spend`);
-      this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
-    }
     if (e.golden) this.goldenReward(e);
     else if (e.sanctum) this.sanctum?.reward(e);
     else if (e.secret) this.secret?.reward(e);
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini", undefined, this.char.classId));
     else if (e.kind === "boss") this.bossDefeated(e);
     else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob", undefined, this.char.classId));
+    if (lv) this.levelUp(lv); // after the kill's own banner, so both get read
+  }
+
+  levelUp(n) {
+    this.ui.banner(`Level ${this.char.level}!`, `+${n} skill point${n > 1 ? "s" : ""} · open the menu to spend`);
+    this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
+    sfx.play("level_up");
   }
 
   volatileBurst(e) {
@@ -2136,6 +2144,7 @@ export class Game {
 
   bossDefeated(e) {
     this.bossDead = true;
+    this.slowMo = 0.9; sfx.play("victory");
     this.track("bosses");
     if (e.type === "emberking") this.track("emberking");
     if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
@@ -2198,6 +2207,7 @@ export class Game {
       disposeObject(pk.mesh);
       this.pickups.splice(i, 1);
       this.ui.itemToast(pk.item);
+      sfx.play(["epic", "legendary", "mythic"].includes(pk.item.rarity) ? "loot" : "pickup");
     }
   }
 

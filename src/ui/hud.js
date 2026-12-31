@@ -153,7 +153,7 @@ export class Hud {
     this.text("#hud-level", ch.level);
     const sp = this.el$("#hud-sp");
     this.put(sp, "sp", ch.skillPoints, (n) => { sp.classList.toggle("hidden", !n); sp.textContent = `${n} SP`; });
-    this.bar("#hud-hp", ch.hp / st.hp);
+    this.bar("#hud-hp", ch.hp / st.hp); this.bar("#hud-hp-lag", ch.hp / st.hp);
     this.text("#hud-hp-t", `${Math.max(0, Math.ceil(ch.hp))} / ${st.hp}`);
     this.bar("#hud-mp", ch.mp / st.mp);
     this.text("#hud-mp-t", `${Math.floor(ch.mp)} / ${st.mp}`);
@@ -238,7 +238,7 @@ export class Hud {
     const basicId = hero.basic;
     const basic = ABILITIES[basicId];
     const atk = this.el$("#btn-attack");
-    this.atkParts ||= { ic: atk.querySelector(".ic"), dial: atk.querySelector(".dial"), cdt: atk.querySelector(".cdt") };
+    this.atkParts ||= { ic: atk.querySelector(".ic"), dial: atk.querySelector(".dial") };
     if (atk.dataset.ability !== basicId) {
       atk.dataset.ability = basicId;
       this.atkParts.ic.innerHTML = abilitySvg(basicId);
@@ -248,8 +248,6 @@ export class Hud {
     const bShown = easeCd(this.atkParts, bs.cdLeft > 0 && bs.cdMax > 0 ? Math.min(1, bs.cdLeft / bs.cdMax) : 0);
     const bCool = bShown > 0.01;
     if (this.atkParts.cooling !== bCool) { this.atkParts.cooling = bCool; atk.classList.toggle("cooling", bCool); }
-    const bSecs = bs.cdLeft > 0.35 ? String(Math.ceil(bs.cdLeft)) : "";
-    if (this.atkParts.secs !== bSecs) { this.atkParts.secs = bSecs; this.atkParts.cdt.textContent = bSecs; }
     this.put(atk, "rdy", !(bs.cdLeft > 0) && bShown < 0.02, (on) => atk.classList.toggle("ready", on));
     paint(this.atkParts, heroHex, accentHex, bShown, false);
     this.potionEls ||= [...document.querySelectorAll(".potion")].map((b) => ({ b, n: b.querySelector("b"), dial: b.querySelector(".dial") }));
@@ -259,7 +257,7 @@ export class Hud {
       const vial = p.b.dataset.potion === "mp" ? ["#3a7cff", "#d7e6ff"] : ["#e23b32", "#ffd4cc"];
       paint(p, vial[0], vial[1], 0, !n);
     }
-    if (game.boss && this.bossShown) this.bar("#boss-hp", game.boss.hp / game.boss.maxHp);
+    if (game.boss && this.bossShown) { const k = game.boss.hp / game.boss.maxHp; this.bar("#boss-hp", k); this.bar("#boss-hp-lag", k); }
 
     // damage numbers (moved with transforms, which don't trigger layout)
     for (let i = this.floaters.length - 1; i >= 0; i--) {
@@ -382,7 +380,27 @@ export class Hud {
     this.floaters.push({ el, x: pos.x + (Math.random() - 0.5) * 0.6, y: height + 0.2, z: pos.z, t: 0, pop: !hit ? 1 : cls === "crit" ? 2.1 : 1.5 });
   }
 
+  // Two banners close together (boss defeated, level up) take turns instead of the second wiping out the
+  // first. One that comes up behind a menu waits until it closes.
   banner(title, sub = "") {
+    this.banners ||= [];
+    this.banners.push([title, sub]);
+    if (this.banners.length > 3) this.banners.shift();
+    if (!this.bannerWait) this.nextBanner();
+  }
+  nextBanner() {
+    this.bannerWait = null;
+    if (!this.banners.length) return;
+    if (this.menus.open) { this.bannerWait = setTimeout(() => this.nextBanner(), 200); return; }
+    this.showBanner(...this.banners.shift());
+    this.bannerWait = setTimeout(() => this.nextBanner(), 1500);
+  }
+  clearBanners() {
+    this.banners = [];
+    clearTimeout(this.bannerWait); this.bannerWait = null;
+    $("#banner").classList.remove("show");
+  }
+  showBanner(title, sub) {
     const b = $("#banner");
     b.querySelector(".t").textContent = title; b.querySelector(".s").textContent = sub;
     b.classList.add("show");

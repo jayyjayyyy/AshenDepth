@@ -93,10 +93,10 @@ export class Menus {
     this.render(`
       <div class="logo">ASHEN DEPTHS</div>
       <div class="tag">Descend · Fight · Rest by the fire</div>
-      ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · ${loadFloorSave() ? `Start of floor ${c.floor}` : `Floor ${c.floor} bonfire`}</span></button>` : ""}
+      <div class="title-btns">${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · ${loadFloorSave() ? `Start of floor ${c.floor}` : `Floor ${c.floor} bonfire`}</span></button>` : ""}
       <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
       <button class="btn" data-act="codex">Codex</button>
-      <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Today's best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same dungeon for everyone today"; })()}</span></button>
+      <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Today's best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same dungeon for everyone today"; })()}</span></button></div>
       <div class="title-small"><button class="btn small" data-act="guide">How to play</button><button class="btn small" data-act="backup">Back up or restore</button></div>
       ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run. The daily dungeon doesn't touch it.</div>` : ""}
     `, "title-screen");
@@ -171,12 +171,24 @@ export class Menus {
     this.on("[data-act=go]", () => {
       if (!isUnlocked(selected)) return;
       if (daily) { this.startGame(newDaily(selected)); return; } // the daily is the same for everyone: always Normal
-      clearSave(); this.startGame(newCharacter(selected, this.diffPick, this.ascPick || 0));
+      this.confirmNewRun(() => this.openClassSelect(selected, false), () => this.startGame(newCharacter(selected, this.diffPick, this.ascPick || 0)));
     });
     this.root.querySelector("#asc-pick")?.addEventListener("change", (e) => { this.ascPick = +e.target.value; this.openClassSelect(selected, daily); });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
     ensureModels(keysForHero(selected)).catch(() => {});
+  }
+
+  // A new run deletes the saved one, so ask first when there is one.
+  confirmNewRun(no, yes) {
+    const go = () => { clearSave(); yes(); };
+    const c = (loadFloorSave() || loadSave())?.char;
+    if (!c) { go(); return; }
+    this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
+      <p>Start over? This deletes your saved run: <b>${CLASSES[c.classId]?.name || "Hero"}, level ${c.level}, floor ${c.floor}</b>.</p>
+      <button class="btn primary" data-act="no">Keep my run</button><button class="btn" data-act="yes">Delete it and start</button></div></div>`, "dim");
+    this.on("[data-act=no]", no);
+    this.on("[data-act=yes]", go);
   }
 
   // ---------------- how to play ----------------
@@ -375,7 +387,7 @@ export class Menus {
   bindSkills() {
     const ch = this.game.char;
     this.on("[data-node]", (el) => { this.selNode = el.dataset.node; this.openPause("skills"); });
-    this.on("[data-act=learn]", () => { if (learn(ch, this.selNode)) this.flareNode = this.selNode; this.openPause("skills"); });
+    this.on("[data-act=learn]", () => { if (learn(ch, this.selNode)) { this.flareNode = this.selNode; sfx.play("rune"); } this.openPause("skills"); });
     this.on("[data-slot]", (el) => { const i = +el.dataset.slot; this.pickSlot = this.pickSlot === i ? undefined : i; this.openPause("skills"); });
     this.on("[data-pick]", (el) => { equipAbility(ch, this.pickSlot, el.dataset.pick); this.pickSlot = undefined; this.openPause("skills"); });
   }
@@ -456,7 +468,7 @@ export class Menus {
     this.on("[data-act=sell]", () => {
       const it = ch.inventory.find((i) => i.id === this.selItem);
       // Mythics sell for embers, everything else for gold.
-      if (it) { if (it.mythic) ch.embers = (ch.embers || 0) + mythicEmbers(it); else ch.gold += sellPrice(it); ch.inventory = ch.inventory.filter((i) => i !== it); }
+      if (it) { if (it.mythic) ch.embers = (ch.embers || 0) + mythicEmbers(it); else ch.gold += sellPrice(it); ch.inventory = ch.inventory.filter((i) => i !== it); sfx.play("coin"); }
       this.selItem = null; reopen();
     });
   }
@@ -487,13 +499,13 @@ export class Menus {
       <div class="panel-body">${body}</div></div>`, "dim", true, `trader:${shady}:${tab}`);
     const reopen = (t = tab) => this.openTrader(game, t, shady);
     this.on("[data-tab]", (el) => reopen(el.dataset.tab));
-    this.on("[data-act=deal]", () => { if (deal && !T.dealDone && ch.gold >= deal.price) { ch.gold -= deal.price; ch.embers = (ch.embers || 0) + deal.embers; T.dealDone = true; this.hud.toast(`+${deal.embers} ✹`, "#ff8a3a"); } reopen("buy"); });
+    this.on("[data-act=deal]", () => { if (deal && !T.dealDone && ch.gold >= deal.price) { ch.gold -= deal.price; ch.embers = (ch.embers || 0) + deal.embers; T.dealDone = true; sfx.play("coin"); this.hud.toast(`+${deal.embers} ✹`, "#ff8a3a"); } reopen("buy"); });
     this.on("[data-act=close]", () => this.close());
-    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion], cost = pp(p); if (ch.gold >= cost) { ch.gold -= cost; ch.potions[el.dataset.potion]++; } reopen("buy"); });
+    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion], cost = pp(p); if (ch.gold >= cost) { ch.gold -= cost; ch.potions[el.dataset.potion]++; sfx.play("coin"); } reopen("buy"); });
     this.on("[data-buy]", (el) => { this.selBuy = this.selBuy === el.dataset.buy ? null : el.dataset.buy; reopen("buy"); });
     this.on("[data-act=buy]", () => {
       const it = stock.find((i) => i.id === this.selBuy);
-      if (it && ch.gold >= it.price && ch.inventory.length < 30) { ch.gold -= it.price; stock.splice(stock.indexOf(it), 1); delete it.price; ch.inventory.push(it); this.hud.itemToast(it); }
+      if (it && ch.gold >= it.price && ch.inventory.length < 30) { ch.gold -= it.price; stock.splice(stock.indexOf(it), 1); delete it.price; ch.inventory.push(it); this.hud.itemToast(it); sfx.play("coin"); }
       this.selBuy = null; reopen("buy");
     });
     if (tab === "sell") this.bindGear(true, () => reopen("sell"));
@@ -568,7 +580,7 @@ export class Menus {
       if (kindle(ch, el.dataset.kindle, game.floor)) {
         const after = computeStats(ch);
         ch.hp = Math.min(after.hp, ch.hp + Math.max(0, after.hp - before.hp));
-        game.fx.ring(game.level.bonfire.pos, 4, 0xff7a2a, 0.8);
+        game.fx.ring(game.level.bonfire.pos, 4, 0xff7a2a, 0.8); sfx.play("ember");
         this.hud.toast(`${KINDLINGS[el.dataset.kindle].name} kindled`, "#ff8a3a");
       }
       this.openBonfire(game);
@@ -769,7 +781,7 @@ export class Menus {
         if (hero) this.startGame(hero); else this.openTitle();
       } catch { this.openTitle(); }
     });
-    this.on("[data-act=retry]", () => { const id = game.char.classId, dif = game.char.difficulty, asc = game.char.ascension || 0; clearSave(); this.startGame(newCharacter(id, dif, asc)); });
+    this.on("[data-act=retry]", () => { const id = game.char.classId, dif = game.char.difficulty, asc = game.char.ascension || 0; this.confirmNewRun(() => this.openDeath(game), () => this.startGame(newCharacter(id, dif, asc))); });
     this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
   }
 }

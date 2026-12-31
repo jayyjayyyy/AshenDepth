@@ -157,6 +157,70 @@ test("gear: compare, go back, equip", async ({ page }) => {
   await expect(page.locator("[data-item]").first().locator(".arrow")).toHaveCount(0);
 });
 
+// Saved run on a sideways phone: everything on the title screen shows, and a new run asks before deleting it.
+test("a new run can't delete the saved one by accident", async ({ page }) => {
+  await openGame(page);
+  await start(page, "mage", 7);
+  await page.evaluate(() => { const g = window.__game; g.clearFloor(); g.char = null; window.__menus.openTitle(); });
+  for (const size of [{ width: 844, height: 390 }, { width: 640, height: 340 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    for (const part of [".logo", "[data-act=continue]", "[data-act=new]", "[data-act=backup]", ".empty-note"]) await expect(page.locator(part)).toBeInViewport({ ratio: 1 });
+  }
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("ashen-depths-floor-save"))?.char);
+  await page.locator("[data-act=new]").click();
+  await page.locator("[data-act=go]").click();
+  await expect(page.locator("#screen")).toContainText("Mage, level 1, floor 7");
+  await page.locator("[data-act=no]").click();
+  expect((await saved()).floor).toBe(7);
+  await page.locator("[data-act=go]").click();
+  await page.locator("[data-act=yes]").click();
+  await page.waitForFunction(() => window.__game.level && !window.__game.paused);
+  expect((await saved()).floor).toBe(1);
+});
+
+test("boss win: both banners show, clear of the health box and the pop-ups", async ({ page }) => {
+  await openGame(page);
+  await start(page, "samurai", 3);
+  await page.evaluate(() => {
+    const g = window.__game, seen = (window.__seen = []), show = g.ui.showBanner.bind(g.ui);
+    g.ui.clearBanners();
+    g.ui.showBanner = (t, s) => { seen.push(t); show(t, s); };
+    g.player.invuln = 1e9;
+    g.hitEnemy(g.boss, 1e7);
+  });
+  await expect(page.locator("#banner.show")).toContainText("defeated!");
+  const box = (s) => page.locator(s).boundingBox();
+  const banner = await box("#banner"), stats = await box(".stat-panel"), toasts = await box("#toasts");
+  expect(banner.x).toBeGreaterThanOrEqual(stats.x + stats.width);
+  expect(toasts.y).toBeGreaterThan(banner.y + banner.height);
+  await page.locator("[data-relic]").first().click();
+  await page.waitForFunction(() => window.__seen.some((t) => /^Level \d/.test(t)));
+  expect(await page.evaluate(() => window.__seen[0])).toContain("defeated!");
+});
+
+test("upright phone: a boss fight's bars and buttons don't cover each other", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openGame(page);
+  await start(page, "deathknight", 3);
+  await page.evaluate(() => {
+    const g = window.__game;
+    document.querySelector(".ability.legend").classList.remove("none");
+    g.player.invuln = 1e9;
+    g.ui.setBoss(g.boss); g.ui.setInteract("Descend to floor 4"); g.ui.toast("Achievement: Boss Slayer");
+    g.paused = true;
+    document.querySelector("#hud-streak").classList.remove("hidden");
+  });
+  const box = (s) => page.locator(s).boundingBox(), apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  const bar = await box("#boss-bar"), act = await box("#btn-interact"), pop = await box("#toasts");
+  expect(apart(bar, await box(".stat-panel")) && apart(bar, await box("#minimap")), "boss bar covers something").toBe(true);
+  for (const b of await page.locator("#controls button:visible").all()) {
+    const c = await b.boundingBox(), name = await b.getAttribute("aria-label");
+    expect(apart(act, c), `Descend overlaps ${name}`).toBe(true);
+    expect(apart(pop, c), `pop-up overlaps ${name}`).toBe(true);
+  }
+  expect(apart(act, pop)).toBe(true);
+});
+
 test("cloth: capes swing, settle, and never stretch or break", async ({ page }) => {
   await openGame(page);
   await start(page, "deathknight");
