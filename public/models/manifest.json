@@ -1,5 +1,5 @@
 {
-  "_readme": "Map a model key to a GLB in this folder. Missing keys use the built-in stand-in. weapons/ maps a weapon name to a GLB (grip at the origin, +Y toward the tip). held/ attaches those weapons to a hand bone: meshy rigs use RightHand/LeftHand with rot [pi/2, 0, 0]; mixamo rigs (none left after the attacks2 re-rig) used mixamorigRightHand with rot [0, 0, -pi/2].",
+  "_readme": "Map a model key to a GLB in this folder. Missing keys use the built-in stand-in. weapons/ maps a weapon name to a GLB (grip at the origin, +Y toward the tip). held/ attaches those weapons to a hand bone: meshy rigs use RightHand/LeftHand with rot [pi/2, 0, 0]; mixamo rigs (none left after the attacks2 re-rig) used mixamorigRightHand with rot [0, 0, -pi/2]. Shields sit on the outside of the forearm (hand -X on the left arm) and take a pos in metres instead of the default palm offset.",
   "models": {
     "player_samurai": "player_samurai.glb",
     "player_mage": "player_mage.glb",
@@ -72,7 +72,7 @@
     "knight_shield": "weapons/knight_shield.glb"
   },
   "held": {
-    "player_knight": [{ "bone": "RightHand", "weapon": "knight_sword", "rot": [1.5707963267948966, 0, 0] }, { "bone": "LeftHand", "weapon": "knight_shield", "rot": [-1.5707963267948966, 0, 0] }],
+    "player_knight": [{ "bone": "RightHand", "weapon": "knight_sword", "rot": [1.5707963267948966, 0, 0] }, { "bone": "LeftHand", "weapon": "knight_shield", "rot": [3.141593, -1.570796, 0], "pos": [-0.11, -0.04, 0] }],
     "player_samurai": [{ "bone": "RightHand", "weapon": "katana", "rot": [1.5707963267948966, 0, 0] }],
     "player_mage": [{ "bone": "RightHand", "weapon": "arcane_staff", "rot": [1.5707963267948966, 0, 0] }],
     "player_archer": [{ "bone": "LeftHand", "weapon": "longbow", "rot": [1.5707963267948966, 0, 0] }],
@@ -96,9 +96,9 @@
     "goblin": [{ "bone": "RightHand", "weapon": "goblin_club", "rot": [1.5707963267948966, 0, 0] }],
     "skeleton": [
       { "bone": "RightHand", "weapon": "skeleton_sword", "rot": [1.5707963267948966, 0, 0] },
-      { "bone": "LeftHand", "weapon": "skeleton_shield", "rot": [1.5707963267948966, 0, 0] }
+      { "bone": "LeftHand", "weapon": "skeleton_shield", "rot": [3.141593, 1.570796, 0], "pos": [-0.09, -0.02, 0] }
     ],
-    "sentinel": [{ "bone": "LeftHand", "weapon": "sentinel_towershield", "rot": [-1.5707963267948966, 0, 0] }],
+    "sentinel": [{ "bone": "LeftHand", "weapon": "sentinel_towershield", "rot": [3.141593, -1.570796, 0], "pos": [-0.16, 0.02, 0] }],
     "trader": [{ "bone": "RightHand", "weapon": "trader_lantern", "rot": [1.5707963267948966, 0, 0] }]
   }
 }
