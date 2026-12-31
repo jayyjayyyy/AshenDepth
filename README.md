@@ -162,6 +162,8 @@ Open the address it prints (also works from your phone's browser on the same Wi-
 
 `npm test` checks floor generation (every room reachable, boss room sealed by its gates) and the leveling/skill rules.
 
+`npm run test:browser` (after `npm run build`) opens the game in a phone-sized browser, starts a run with every hero, visits a few floors and compares the menus with saved pictures. It runs on every pull request. After changing how a menu looks on purpose, the check fails once: download **browser-report** from that run and copy its `tests/browser/pictures` into the repo.
+
 ## Build the Android app yourself
 
 Only needed if you want to build it on your own computer (GitHub already does this for you). Needs Android Studio.
