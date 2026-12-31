@@ -96,7 +96,7 @@ class Spring {
 const SIDES = ["Left", "Right"];
 function findRig(model) {
   const by = {}, bones = [];
-  model.traverse((o) => { if (o.isBone) { bones.push(o); by[o.name] ??= o; } });
+  model.traverse((o) => { if (o.isBone && !o.name.startsWith("cloth_")) { bones.push(o); by[o.name] ??= o; } }); // cloth.js moves its own bones
   const need = ["Hips", "neck", "Head"];
   for (const s of SIDES) need.push(`${s}UpLeg`, `${s}Leg`, `${s}Foot`, `${s}Arm`, `${s}ForeArm`, `${s}Hand`);
   const human = need.every((n) => by[n]);

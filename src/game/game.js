@@ -2262,6 +2262,7 @@ export class Game {
       const target = this.liveAlly(e.taunted) || (e.kind === "mob" && this.liveAlly(e.ally)) || p;
       e.avatar.aim = e.aggro ? { pos: target.pos, r: target.r, h: target === p ? 1.85 : 1.2 } : null;
       e.avatar.detail = dist2(e.pos, p.pos) < (this.quality === "low" ? 14 : 18);
+      e.avatar.drape = dist2(e.pos, p.pos) < (this.quality === "low" ? 8 : 15); // near enough to see its cloth move
       e.avatar.update(dt, moving);
       if (e.bar) {
         e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
