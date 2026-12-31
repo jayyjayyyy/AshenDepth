@@ -33,8 +33,6 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 const line = (d) => `<svg class="ui" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const BACK = line("M15 4 7 12l8 8"), CLOSE = line("M5 5l14 14M19 5 5 19");
-const hex = (n) => `#${n.toString(16).padStart(6, "0")}`;
-const heroColors = (id) => `--hero:${hex(CLASSES[id].color)};--accent:${hex(CLASSES[id].accent)}`;
 
 // Full-screen menus: title, class select, pause (character / skills / gear), trader, death.
 export class Menus {
@@ -139,7 +137,7 @@ export class Menus {
       const A = ABILITIES[a];
       return `<li><span class="ai">${icon(a)}</span><span><b>${A.name}</b>${A.mp ? ` <small>${A.mp} MP</small>` : ""}<br><small>${i === 0 ? "Basic attack (free, hold to repeat)" : esc(A.desc || "")}</small></span></li>`;
     }).join("");
-    const rail = CLASS_ORDER.map((id) => `<button class="hero-tile ${id === selected ? "on" : ""} ${isUnlocked(id) ? "" : "locked"}" style="${heroColors(id)}" data-hero="${id}" aria-pressed="${id === selected}" aria-label="${CLASSES[id].name}${isUnlocked(id) ? "" : " (locked)"}">${icon(CLASSES[id].basic)}</button>`).join("");
+    const rail = CLASS_ORDER.map((id) => `<button class="hero-tile ${id === selected ? "on" : ""} ${isUnlocked(id) ? "" : "locked"}" data-hero="${id}" aria-pressed="${id === selected}" aria-label="${CLASSES[id].name}${isUnlocked(id) ? "" : " (locked)"}"><img src="./heroes/${id}.webp" alt="" width="96" height="96" draggable="false"></button>`).join("");
     const open = isUnlocked(selected), fp = featProgress(selected);
     this.diffPick ||= (() => { try { return localStorage.getItem("ashen-depths-difficulty") || "normal"; } catch { return "normal"; } })();
     const ascMax = unlockedAscension();

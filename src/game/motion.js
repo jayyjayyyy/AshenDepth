@@ -186,7 +186,7 @@ export class Motion {
     this.px = new Spring(150, 15); this.pz = new Spring(150, 15);
     this.lagYaw = new Spring(70, 8); this.lagX = new Spring(70, 8); this.lagZ = new Spring(70, 8);
     this.lift = 0; this.wasUp = 0; this.sink = 0;
-    this.swing = null;
+    this.swing = null; this.slamming = null;
     this.body = null; this.saved = null;
   }
 
@@ -329,7 +329,15 @@ export class Motion {
     for (const [sp, m] of [[this.hx, 11], [this.hz, 11], [this.px, 4], [this.pz, 4]]) sp.v = clamp(sp.v, -m, m);
   }
 
+  // Overhead slam that lands `hitIn` seconds from now. Returns how long it all takes.
+  slam(hitIn) {
+    this.swing = null;
+    this.slamming = { t: 0, hit: hitIn, landed: false, pose: slamPose(0, hitIn) };
+    return hitIn + SLAM_HOLD + SLAM_RISE;
+  }
+
   attack({ strikeIn, end, big, ranged, aim }) {
+    this.slamming = null;
     this.swing = { t: 0, strikeIn, end, amp: ranged ? 0 : big ? 1.25 : 1, aim, big };
     if (big && !ranged) this.crouch(0.32, strikeIn * 0.6);
   }
@@ -356,6 +364,14 @@ export class Motion {
     const lagYaw = clamp(this.lagYaw.step(dt, -this.yawRate * 0.07), -0.6, 0.6);
     const lagX = clamp(this.lagX.step(dt, -aF * 0.012 - vF * 0.02), -0.6, 0.6);
     const lagZ = clamp(this.lagZ.step(dt, aS * 0.016), -0.6, 0.6);
+    const Z = this.slamming;
+    if (Z) {
+      // On the move again: get up sooner.
+      Z.t += Z.t > Z.hit && av.root && this.speed > 0.8 ? dt * 2.5 : dt;
+      if (!Z.landed && Z.t >= Z.hit) { Z.landed = true; this.dip.v += 5; }
+      if (Z.t >= Z.hit + SLAM_HOLD + SLAM_RISE) this.slamming = null;
+      else slamPose(Z.t, Z.hit, Z.pose);
+    }
     const S = this.swing;
     if (S && (S.t += dt) > S.end + 0.3) this.swing = null;
 
@@ -377,6 +393,11 @@ export class Motion {
       // No arms and legs to work with: the whole body takes the blow and the crouch.
       const u = (this.vecInRoot(hx, hz, _v)); // same turn, seen from the character
       b.rotation.x -= u.x * 0.55; b.rotation.z -= u.z * 0.55;
+      if (this.slamming) {
+        // Creatures rear up and drop their weight.
+        const f = this.slamming.pose.fold * this.slamming.pose.w;
+        b.rotation.x += f < 0 ? f * 1.5 : f * 0.16; b.position.y += Math.max(0, -f) * h * 0.55;
+      }
       const squash = clamp(dip, -0.2, 1) * 0.16;
       b.scale.set(b.scale.x * (1 + squash * 0.5), b.scale.y * (1 - squash), b.scale.z * (1 + squash * 0.5));
       if (R) this.chains(lagYaw, lagX, lagZ);
@@ -482,7 +503,8 @@ export class Motion {
 
     // Hips: knocked by a blow, lowered by a crouch, landing or long stride.
     const long = Math.max(0, this.warp - 1) * 0.1 * this.loco;
-    const drop = clamp(m.dip * 0.42 + long, -0.03, 0.42) * legLen + this.sink * legLen;
+    const Z = this.slamming?.pose;
+    const drop = clamp(m.dip * 0.42 + long + (Z ? (Z.drop + (this.weapons?.length ? 0 : 0.14 * Z.down)) * Z.w : 0), -0.03, 0.6) * legLen + this.sink * legLen;
     hips.parent.updateWorldMatrix(false, false);
     _v.set(_a.x + m.px * 0.28 * legLen, _a.y - drop, _a.z + m.pz * 0.28 * legLen);
     hips.position.copy(hips.parent.worldToLocal(_v));
@@ -491,9 +513,10 @@ export class Motion {
     const hipYaw = hipTurn - gait * 0.13 + chain(0.075) * 0.16;
     rotateWorld(hips, _q.setFromAxisAngle(UP, hipYaw));
     // Bend forward over a crouch so the weight stays over the feet.
-    const fold = Math.max(0, m.dip) * 0.42 + pitch;
+    const fold = Math.max(0, m.dip) * 0.42 + pitch + (Z ? Z.fold * Z.w : 0);
     const n = spine.length || 1;
-    const twist = -hipTurn + gait * 0.27 + chain(0.03) * 0.2;
+    const square = Z ? -this.chestYaw(by, right, fwd) * Z.w : 0; // both shoulders behind the blow
+    const twist = square - hipTurn + gait * 0.27 + chain(0.03) * 0.2;
     const bend = Math.hypot(m.hx, m.hz);
     spine.forEach((b) => {
       refresh(b);
@@ -523,8 +546,10 @@ export class Motion {
 
     if (this.info.ground) this.plant(dt, legLen, hipX, hipZ, fwd);
     else for (const L of legs) { refresh(L.up); refresh(L.low); refresh(L.foot); }
+    if (Z) this.slamArms(Z, by, right, fwd);
     if (this.staff) this.carryStaff(dt, by, right, fwd);
-    this.guard?.update(dt);
+    if (this.guard) this.guard.floor = av.root.position.y - (this.lift || 0);
+    this.guard?.update(dt, !!Z && Z.w > 0.6, !!this.swing);
     if (this.grip) this.holdWeapon(dt, by, fwd);
   }
 
@@ -604,11 +629,54 @@ export class Motion {
     this.sink += (clamp(short, 0, 0.13) - this.sink) * (1 - Math.exp(-dt * 14));
   }
 
+  // How far the shoulders are turned from the way the character faces (left is positive).
+  chestYaw(by, right, fwd) {
+    refresh(by.LeftArm.parent); refresh(by.RightArm.parent); refresh(by.LeftArm); refresh(by.RightArm);
+    const across = _v.subVectors(worldPos(by.LeftArm, _a), worldPos(by.RightArm, _c)); // left shoulder is on +X
+    return Math.atan2(-across.dot(fwd), across.dot(right));
+  }
+
+  // Both hands overhead, then down in an arc. The weapon's head meets the floor.
+  slamArms(Z, by, right, fwd) {
+    const held = this.weapons?.find((w) => !/shield/i.test(w.weapon)), main = held?.bone === "LeftHand" ? "Left" : "Right";
+    const mid = worldPos(by.LeftArm, new THREE.Vector3()).add(worldPos(by.RightArm, _a)).multiplyScalar(0.5);
+    const floor = this.av.root.position.y;
+    const reach = worldPos(by.RightArm, _a).distanceTo(worldPos(by.RightForeArm, _b)) + _b.distanceTo(worldPos(by.RightHand, _c));
+    const dir = (a, out) => out.copy(UP).multiplyScalar(Math.cos(a)).addScaledVector(fwd, Math.sin(a));
+    const grip = dir(held ? Z.arms : lerp(Z.arms, 2.65, Z.down), new THREE.Vector3()).multiplyScalar(reach * 0.93).add(mid), low = reach * 0.16;
+    if (grip.y < floor + low) grip.y = floor + low; // knuckles stop at the stone
+    const shaft = dir(Z.shaft, new THREE.Vector3()), palm = new THREE.Vector3();
+    for (const S of [main, main === "Left" ? "Right" : "Left"]) {
+      const arm = by[`${S}Arm`], fore = by[`${S}ForeArm`], hand = by[`${S}Hand`], side = S === "Left" ? 1 : -1;
+      const at = worldPos(hand, new THREE.Vector3()), spot = grip.clone().addScaledVector(right, side * reach * (held ? 0.05 : 0.13));
+      if (held && S !== main) spot.addScaledVector(shaft, -0.14 * reach);
+      const pole = (this._elbow ||= new THREE.Vector3()).copy(right).multiplyScalar(side).addScaledVector(fwd, -0.3);
+      solveTwoBone(arm, fore, hand, at.lerp(spot, Z.w), pole);
+      if (S === main) {
+        let tilt = Z.shaft;
+        if (held && Z.down > 0) {
+          // Tip the weapon so its head just touches the floor from where the hand really is.
+          const size = held.node.getWorldScale(_s).x, len = held.tip * size, above = (held.node.updateWorldMatrix(true, false), worldPos(held.node, _c)).y - floor - 0.02 * this.av.height - held.head * size * 0.75;
+          tilt = lerp(tilt, PI / 2 + Math.asin(clamp(above / len, -0.1, 0.8)), Z.down);
+        }
+        dir(tilt, shaft); dir(tilt + PI / 2, palm);
+      }
+      // Thumb side (+Z) along the shaft, fingers (+Y) round the front.
+      _q.setFromRotationMatrix(_m.makeBasis(_v2.crossVectors(palm, shaft), palm, shaft));
+      setWorldQuat(hand, worldQuat(hand, new THREE.Quaternion()).slerp(_q, Z.w));
+    }
+  }
+
   // Between swings a staff is carried upright in front of the shoulder, not laid across the belly.
   carryStaff(dt, by, right, fwd) {
     const T = this.staff, S = T.side;
-    T.w += ((this.swing ? 0 : 1) - T.w) * (1 - Math.exp(-dt * (this.swing ? 22 : 7)));
+    const busy = this.swing || this.slamming;
+    T.w += ((busy ? 0 : 1) - T.w) * (1 - Math.exp(-dt * (busy ? 22 : 7)));
     if (T.w < 0.02) return;
+    // Go by where the chest faces: a clip can turn it well away from the feet.
+    const yaw = this.chestYaw(by, right, fwd), cs = Math.cos(yaw), sn = Math.sin(yaw), f0 = _b.copy(fwd);
+    fwd = (this._cf ||= new THREE.Vector3()).copy(fwd).multiplyScalar(cs).addScaledVector(right, sn);
+    right = (this._cr ||= new THREE.Vector3()).copy(right).multiplyScalar(cs).addScaledVector(f0, -sn);
     const arm = by[`${S}Arm`], fore = by[`${S}ForeArm`], hand = by[`${S}Hand`];
     const at = worldPos(hand, new THREE.Vector3()), sh = worldPos(arm, _a), reach = sh.distanceTo(worldPos(fore, _b)) + _b.distanceTo(at);
     const spot = (this._spot ||= new THREE.Vector3()).copy(sh).addScaledVector(UP, -0.5 * reach)
@@ -645,6 +713,24 @@ export class Motion {
     solveTwoBone(arm, fore, hand, spot, (this._elbow ||= new THREE.Vector3()).copy(fwd).multiplyScalar(-0.4).sub(UP));
     setWorldQuat(hand, q);
   }
+}
+
+// ---------- the overhead slam ----------
+export const SLAM_HOLD = 0.34, SLAM_RISE = 0.62; // seconds down on the floor, then getting up
+// Where the body is `t` seconds into a slam that lands at `hit`. Angles are from straight up,
+// forwards positive. w = how much of the slam shows over the idle.
+export function slamPose(t, hit, out = {}) {
+  const drop = clamp(hit * 0.19, 0.13, 0.2), fall = hit - drop, up = Math.min(hit * 0.46, 0.55);
+  const raise = smooth(t / up), wait = smooth((t - up) / Math.max(0.05, fall - up));
+  const k = clamp((t - fall) / drop, 0, 1), s = k ** 2.1; // slow to start, fastest as it lands
+  const rise = smooth((t - hit - SLAM_HOLD) / SLAM_RISE);
+  out.w = smooth(t / Math.min(0.26, up)) * (1 - rise);
+  out.arms = lerp(lerp(1.3, -0.24, raise) - wait * 0.14, 2.2, s);
+  out.shaft = lerp(lerp(0.5, -1.05, raise) - wait * 0.3, 1.75, k ** 2.7); // the head trails the hands
+  out.fold = lerp(lerp(0, -0.24, raise) - wait * 0.1, 1.12, s);
+  out.drop = lerp(lerp(0.06, -0.02, raise), 0.38, s);
+  out.down = k ** 4;
+  return out;
 }
 
 // -1 while coiling, whips to +1 through the strike, then relaxes. `lead` = seconds early.
