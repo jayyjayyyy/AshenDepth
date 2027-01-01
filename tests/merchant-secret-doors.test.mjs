@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import { secretDoorFace } from "../src/game/secret-door.js";
 import { codexEntries } from "../src/data/codex.js";
+import { CLASSES } from "../src/data/classes.js";
 import { MERCHANT_DEMON, merchantDemonLevel, merchantDemonRewards } from "../src/data/merchant-demon.js";
 // Load model definitions without a browser canvas.
 import "../src/game/models.js";
@@ -82,6 +83,16 @@ for (const [def, share] of [[MERCHANT_DEMON, MERCHANT_DEMON.orbDamage], [{}, 0.8
   assert.deepEqual(shots, Array(8).fill(10 * share));
 }
 assert.ok(MERCHANT_DEMON.orbDamage < 0.8);
+// His nova warns long enough for the slowest hero to run clear from claw range, with half a second to react.
+for (const [def, wind] of [[MERCHANT_DEMON, MERCHANT_DEMON.windup.nova], [{}, 1.3]]) {
+  const times = [], e = { kind: "boss", def, atk: 10, pos: new THREE.Vector3(), avatar: { attack: (kind, t) => times.push(t) } };
+  const g = Object.assign(Object.create(Game.prototype), { player: { pos: new THREE.Vector3(5, 0, 0) }, fx: { telegraph: (pos, r, t) => times.push(t) } });
+  g.startPattern(e, "nova", 5);
+  assert.equal(e.state, "nova_wind");
+  assert.deepEqual([...times, e.t], Array(3).fill(wind));
+}
+const slowest = Math.min(...Object.values(CLASSES).map((c) => c.base.speed));
+assert.ok(MERCHANT_DEMON.windup.nova - (7.5 - 2.3) / slowest >= 0.5);
 // After his claws he stands still for a moment, then goes back to the chase.
 {
   const e = { kind: "boss", merchantDemon: true, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 1, pos: new THREE.Vector3(), state: "melee_wind", t: 0 };

@@ -2871,7 +2871,11 @@ export class Game {
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); bossSound("nova_wind", e); break;
+      case "nova": {
+        const wind = e.def.windup?.nova ?? 1.3;
+        e.frost = false; e.state = "nova_wind"; e.t = wind; e.avatar.attack("skill", wind, "nova"); this.fx.telegraph(e.pos, 7.5, wind, 0x8a5aff); bossSound("nova_wind", e);
+        break;
+      }
       case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "frost_nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); bossSound("nova_wind", e); break;
       case "hook": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
