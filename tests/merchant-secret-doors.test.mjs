@@ -64,6 +64,23 @@ assert.equal(game.boss.merchantDemon, true);
 assert.equal(game.bossLocked, true);
 game.hitEnemy(merchant, 1);
 assert.equal(disposed, 1);
+// After his claws he stands still for a moment, then goes back to the chase.
+{
+  const e = { kind: "boss", merchantDemon: true, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 1, pos: new THREE.Vector3(), state: "melee_wind", t: 0 };
+  const skin = { m: new THREE.MeshStandardMaterial({ color: 0xffffff }), ei: 1 };
+  e.avatar = { materials: [skin], flash() {} };
+  const g = Object.assign(Object.create(Game.prototype), { char: {}, player: { pos: new THREE.Vector3(20, 0, 0), r: 0.5 }, fx: { slash() {}, sparks() {} }, hurtAlliesNear() {} });
+  assert.equal(g.bossAI(e, 0.1, 20, 4), false);
+  assert.equal(e.state, "tired");
+  assert.ok(skin.ei < 0.5 && skin.m.color.r < 0.5, "his fire goes dark");
+  let still = 0;
+  while (e.state === "tired" && still < 10) { assert.equal(g.bossAI(e, 0.1, 20, 4), false); still += 0.1; }
+  assert.equal(e.state, "chase");
+  assert.ok(skin.ei === 1 && skin.m.color.r === 1, "his fire comes back");
+  g.tireDemon(e, 1); g.tireDemon(e, 1); g.relightDemon(e);
+  assert.ok(skin.ei === 1 && skin.m.color.r === 1, "resting twice never leaves him dark");
+  assert.ok(Math.abs(still - MERCHANT_DEMON.rest.claws) < 0.15, "claw opening lasts as long as it should");
+}
 game.track = () => {};
 game.dropItem = (pos, rarity, item) => drops.push({ pos, item });
 game.merchantDemonDefeated(game.boss);

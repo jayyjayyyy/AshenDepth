@@ -32,7 +32,7 @@ export const LORE = {
   tyrant: { lore: "Gorvash ate the old spider queen's eggs and kept her brood for itself.", tip: "Its armor breaks at half health. Then it hits harder but takes much more damage." },
   emberking: { lore: "The kingdom didn't burn. It became him.", tip: "Spike rows shoot across his room. Watch the floor lines and never stand still for long." },
   hoarder: { lore: "Mordecai always gets paid. Usually in gold.", tip: "There's a reason they say not to hit the shopkeeper." },
-  merchant_demon: { lore: "The pack, the smile and the prices were all a disguise. He has been collecting more than gold.", tip: "When the purple circle appears, run. His claws reach further than they look, so back off when he winds up." },
+  merchant_demon: { lore: "The pack, the smile and the prices were all a disguise. He has been collecting more than gold.", tip: "When the purple circle appears, run. His claws reach further than they look, so back off when he winds up. Strike while his fire is out." },
   colossus: { lore: "Hollow, ancient, and still walking. Nobody knows who built it, or what it's searching for.", tip: "Slow but hits incredibly hard. Spend its long recoveries attacking." },
 };
 

@@ -1175,6 +1175,18 @@ export class Game {
     setFlag("secretSeen");
   }
 
+  // His fire goes dark while he rests, so you can see it is safe to close in.
+  tireDemon(e, seconds) {
+    this.relightDemon(e);
+    e.state = "tired"; e.t = seconds; e.tick = 0;
+    e.fire = e.avatar.materials.map((s) => ({ s, ei: s.ei, color: s.m.color?.clone() }));
+    for (const { s } of e.fire) { s.ei *= 0.15; s.m.emissiveIntensity = s.ei; s.m.color?.multiplyScalar(0.3); }
+  }
+  relightDemon(e) {
+    for (const { s, ei, color } of e.fire || []) { s.ei = ei; s.m.emissiveIntensity = ei; if (color) s.m.color.copy(color); }
+    e.fire = null;
+  }
+
   merchantDemonDefeated(e) {
     this.bossDead = true; this.bossLocked = false; this.boss = null;
     this.slowMo = 0.9; sfx.play("victory"); this.track("bosses");
@@ -2603,6 +2615,7 @@ export class Game {
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;
+        if (e.fire) this.relightDemon(e); // a stun can cut his rest short
         if (e.type === "warden" && !e.chainsBroken) {
           // Kiting the Warden doesn't work: every 30s it chains you and drags you back in.
           e.pullCd -= dt;
@@ -2615,6 +2628,13 @@ export class Game {
           this.startPattern(e, pat, d);
         }
         return moved;
+      }
+      case "tired": {
+        // The Ash Demon's opening: he stands still and smoulders, so close fighters get their turn.
+        e.t -= dt; e.tick -= dt;
+        if (e.tick <= 0) { e.tick = 0.25; this.fx.sparks(V(e.pos.x, e.pos.z), 0xff9a50, 4, 3); }
+        if (e.t <= 0) { e.state = "chase"; this.relightDemon(e); e.avatar.flash(0xff6a2a, 0.25); }
+        return false;
       }
       case "leap_wind": {
         // Iron Warden phase 2: crouches, then leaps to where you were standing.
@@ -2656,6 +2676,7 @@ export class Game {
             }
           } else this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25);
           e.state = "chase"; e.actionCd = pace;
+          if (e.merchantDemon) this.tireDemon(e, MERCHANT_DEMON.rest.claws);
         }
         return false;
       }
@@ -2725,6 +2746,7 @@ export class Game {
           }
           this.hurtAlliesNear(e.pos, 7.5, e.atk * 1.4);
           e.state = "chase"; e.actionCd = pace;
+          if (e.merchantDemon) this.tireDemon(e, MERCHANT_DEMON.rest.nova);
         }
         return false;
       }
