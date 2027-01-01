@@ -132,6 +132,12 @@ export class Level {
 
   reveal(pos, radius = 6) {
     const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
+    const secret = m.secret?.open, outer = m.sanctum?.outer.open, inner = m.sanctum?.inner.open, crack = this.crackOpen;
+    const last = this.revealState;
+    // Exploration only changes on a tile boundary or when a hidden area opens.
+    if (last && last.map === m && last.tx === tx && last.ty === ty && last.radius === radius &&
+      last.secret === secret && last.outer === outer && last.inner === inner && last.crack === crack) return;
+    this.revealState = { map: m, tx, ty, radius, secret, outer, inner, crack };
     // The secret vault stays off the minimap until its seal opens.
     if (m.secret && !this.secretMask) this.secretMask = new Set(m.secret.tiles);
     // Mythic Sanctum chambers stay hidden until their seals open.

@@ -11,6 +11,21 @@ export function renderPixelRatio(width, height, deviceRatio, quality, scale = 1)
   return Math.min(Math.max(0.1, deviceRatio || 1), profile.dpr, budgetRatio) * scale;
 }
 
+// Keep only the closest lights, comparing squared distances once per candidate.
+export function nearestXZ(items, point, limit) {
+  const nearest = [], distances = [];
+  if (limit <= 0) return nearest;
+  for (const item of items) {
+    const dx = item.x - point.x, dz = item.z - point.z, d = dx * dx + dz * dz;
+    let i = distances.length;
+    while (i > 0 && d < distances[i - 1]) i--;
+    if (i >= limit) continue;
+    nearest.splice(i, 0, item); distances.splice(i, 0, d);
+    if (nearest.length > limit) { nearest.pop(); distances.pop(); }
+  }
+  return nearest;
+}
+
 // Measure over time rather than a fixed number of frames. Ignore background-tab gaps.
 export class ResolutionGovernor {
   constructor() { this.reset(); }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { GRAPHICS, renderPixelRatio, ResolutionGovernor, groupStoneBox } from "../src/game/graphics.js";
+import { GRAPHICS, renderPixelRatio, ResolutionGovernor, groupStoneBox, nearestXZ } from "../src/game/graphics.js";
 import { setTextureSharpness } from "../src/game/textures.js";
 
 // Changing quality before entering a floor must not require a canvas.
@@ -32,6 +32,12 @@ for (let i = 0; i < 2500; i++) {
 assert.deepEqual(recovery, [{ scale: 0.85 }, { scale: 1 }]);
 governor.reset();
 assert.equal(governor.scale, 1);
+
+const lights = Array.from({ length: 100 }, (_, i) => ({ x: Math.sin(i) * i, z: Math.cos(i) * i }));
+const point = { x: 8, z: -4 };
+const distance = p => (p.x - point.x) ** 2 + (p.z - point.z) ** 2;
+assert.deepEqual(nearestXZ(lights, point, 8), [...lights].sort((a, b) => distance(a) - distance(b)).slice(0, 8));
+assert.deepEqual(nearestXZ(lights, point, 0), []);
 
 const box = new THREE.BoxGeometry(2, 3.2, 2);
 const original = box.index.array.slice();

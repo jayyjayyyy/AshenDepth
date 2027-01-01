@@ -46,6 +46,8 @@ export class GamepadInput {
   constructor(game, hud, menus) {
     this.game = game; this.hud = hud; this.menus = menus;
     this.prev = []; this.holdDir = null; this.holdT = 0; this.last = 0; this.running = false;
+    this.layoutVersion = 0;
+    window.addEventListener("resize", () => { this.layoutVersion++; });
     window.addEventListener("gamepadconnected", () => { this.hud.toast("Controller connected"); this.start(); });
     window.addEventListener("gamepaddisconnected", () => {
       if (this.pad()) return;
@@ -107,7 +109,11 @@ export class GamepadInput {
 
   // ---------------- menus ----------------
   items() {
-    return [...this.menus.root.querySelectorAll("[data-pad], select")].filter((el) => {
+    const key = `${this.menus.revision}|${this.layoutVersion}`;
+    if (this.itemKey === key) return this.cachedItems;
+    this.itemKey = key;
+    this.menuBody = this.menus.root.querySelector(".panel-body");
+    return this.cachedItems = [...this.menus.root.querySelectorAll("[data-pad], select")].filter((el) => {
       if (el.disabled) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
@@ -147,7 +153,7 @@ export class GamepadInput {
 
   menu(p, down, hit, dt) {
     const items = this.items(), cur = this.current(items);
-    const body = this.menus.root.querySelector(".panel-body");
+    const body = this.menuBody;
     const ry = p.axes[3] || 0;
     if (body && Math.abs(ry) > DEAD) body.scrollTop += ry * 900 * dt;
     if (!cur) return;

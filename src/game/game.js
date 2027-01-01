@@ -32,7 +32,7 @@ import { Fx } from "./fx.js";
 import { ELEMENTS, SPELLS, castPoint } from "./magic.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
-import { GRAPHICS, renderPixelRatio, ResolutionGovernor } from "./graphics.js";
+import { GRAPHICS, renderPixelRatio, ResolutionGovernor, nearestXZ } from "./graphics.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
@@ -577,7 +577,7 @@ export class Game {
     if (this.stillFrames > 2) { /* nothing new to draw */ }
     else if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
-    if (this.level) this.ui.frame(this, dt);
+    if (this.level && !this.paused) this.ui.frame(this, dt);
   }
 
   get stats() {
@@ -600,7 +600,7 @@ export class Game {
     if (change?.lowerQuality && this.quality !== "low") {
       const down = this.quality === "ultra" ? "high" : "low";
       this.setQuality(down, { persist: false });
-      this.ui.toast?.(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Character)`);
+      this.ui.toast?.(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Settings)`);
     }
   }
 
@@ -735,8 +735,9 @@ export class Game {
     this.motes.material.uniforms.uAt.value.set(p.x, 0, p.z); this.motes.material.uniforms.uPx.value = this.renderer.getPixelRatio();
     // Point the torch lights at the nearest torches: 4 normally, all 8 on Ultra (the extra 4 are only in the scene there).
     const nLights = this.quality === "ultra" ? 8 : 4;
-    if ((this.lightTick = (this.lightTick || 0) + 1) % 15 === 0 || !this.torchSorted || this.torchSorted.n !== nLights) {
-      this.torchSorted = [...this.level.torches].sort((a, b) => dist2(a, p) - dist2(b, p)).slice(0, nLights);
+    if ((this.lightTick = (this.lightTick || 0) + 1) % 15 === 0 || this.torchLevel !== this.level || !this.torchSorted || this.torchSorted.n !== nLights) {
+      this.torchLevel = this.level;
+      this.torchSorted = nearestXZ(this.level.torches, p, nLights);
       this.torchSorted.n = nLights;
     }
     this.torchLights.forEach((l, i) => {

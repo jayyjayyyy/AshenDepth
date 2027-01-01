@@ -34,7 +34,7 @@ loadModels((done, total) => menus.setLoading(done, total)).finally(() => {
   menus.openTitle();
   const save = loadSave();
   if (save?.char?.classId) ensureModels(keysForHero(save.char.classId)).catch(() => {});
-  const wait = Math.max(0, 1200 - (performance.now() - splashShownAt));
+  const wait = Math.max(0, 300 - (performance.now() - splashShownAt));
   setTimeout(() => window.__dismissAnimatedSplash?.(), wait);
 });
 

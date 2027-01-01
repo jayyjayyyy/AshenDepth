@@ -36,26 +36,68 @@ export class Menus {
     this.game = game; this.hud = hud;
     this.root = $("#screen");
     this.open = false; this.closable = false;
+    this.revision = 0; this.keyboard = false;
+    window.addEventListener("pointerdown", () => { this.keyboard = false; }, true);
+    window.addEventListener("keydown", e => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      this.keyboard = true;
+      if (!this.open) return;
+      if (e.key === "Escape" && (this.closable || this.root.querySelector("[data-act=back], [data-act=no]"))) {
+        e.preventDefault(); e.stopImmediatePropagation(); this.back(); return;
+      }
+      if (e.key !== "Tab") return;
+      const items = [...this.root.querySelectorAll("button:not(:disabled), select:not(:disabled), textarea:not(:disabled), input:not(:disabled), [tabindex='0']")]
+        .filter(el => el.getClientRects().length);
+      if (!items.length) { e.preventDefault(); this.root.focus(); return; }
+      const i = items.indexOf(document.activeElement);
+      if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === items.length - 1)) {
+        e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus();
+      }
+    }, true);
   }
 
   // `key` names the screen + tab. Re-rendering the same key (e.g. tapping a skill
   // node or an item) keeps the list where it was instead of jumping to the top.
   render(html, cls = "dim", closable = false, key = null) {
+    const active = document.activeElement;
+    const focused = this.root.contains(active) ? this.focusKey(active) : null;
+    if (!this.open) { this.returnFocus = active; this.hud.resetInput?.(); }
     const oldBody = this.root.querySelector(".panel-body");
     const keep = key && key === this.screenKey && oldBody ? oldBody.scrollTop : 0;
     this.screenKey = key;
     this.root.className = cls;
     this.root.innerHTML = html;
+    this.root.setAttribute("role", "dialog"); this.root.setAttribute("aria-modal", "true");
+    this.root.setAttribute("aria-label", this.root.querySelector("h1, h2")?.textContent || "Game menu");
+    this.root.tabIndex = -1;
     if (keep) { const b = this.root.querySelector(".panel-body"); if (b) b.scrollTop = keep; }
     this.open = true; this.closable = closable;
+    this.revision++;
+    if (this.hud.el) this.hud.el.inert = true;
     this.game.paused = true;
+    if (this.keyboard) {
+      const buttons = [...this.root.querySelectorAll("button:not(:disabled), select:not(:disabled), textarea:not(:disabled)")];
+      const target = (focused && buttons.find(el => this.focusKey(el) === focused))
+        || buttons.find(el => el.dataset.act === "no") || buttons.find(el => el.matches(".tab.on"))
+        || buttons.find(el => el.matches(".btn.primary")) || buttons.find(el => !el.matches(".x, [data-act=quit]"));
+      (target || this.root).focus({ preventScroll: true });
+    }
+  }
+
+  focusKey(el) {
+    if (!el || el === this.root) return null;
+    return el.id ? `id:${el.id}` : `${el.tagName}:${JSON.stringify({ ...el.dataset })}`;
   }
 
   close() {
     if (this.screenKey?.startsWith("trader:") || this.screenKey === "bonfire") this.game.autosave?.();
     this.root.innerHTML = ""; this.root.className = "";
+    this.root.removeAttribute("role"); this.root.removeAttribute("aria-modal"); this.root.removeAttribute("aria-label");
+    this.revision++;
     this.open = false;
+    if (this.hud.el) this.hud.el.inert = false;
     if (this.game.char && !this.game.player?.dead) this.game.paused = false;
+    if (this.keyboard && this.returnFocus?.isConnected && this.returnFocus !== document.body) this.returnFocus.focus({ preventScroll: true });
   }
 
   // data-pad marks what a controller can highlight and choose (ui/gamepad.js).
@@ -198,7 +240,7 @@ export class Menus {
     const touch = matchMedia?.("(pointer: coarse)").matches;
     const rows = touch
       ? [["Move", "Drag anywhere on the left side of the screen"], ["Attack", "Hold ⚔ to keep swinging"], ["Abilities", "The three round buttons (they cost MP)"], ["Legendary skill", "The gold button, once you've learned it"], ["Potions", "Red heals, blue restores MP"], ["Map", "Tap the minimap to make it bigger"], ["Menu", "Tap your health panel for skills, gear and settings"]]
-      : [["Move", "WASD or the arrow keys"], ["Attack", "Space or J (hold to repeat)"], ["Abilities", "1, 2 and 3 (they cost MP)"], ["Legendary skill", "4 or G"], ["Potions", "Q heals, E restores MP"], ["Interact", "F (doors, chests, traders, bonfires)"], ["Map and menu", "N for the big map, Tab or M for skills, gear and settings"]];
+      : [["Move", "WASD or the arrow keys"], ["Attack", "Space or J (hold to repeat)"], ["Abilities", "1, 2 and 3 (they cost MP)"], ["Legendary skill", "4 or G"], ["Potions", "Q heals, E restores MP"], ["Interact", "F (doors, chests, traders, bonfires)"], ["Map and menu", "N for the big map, Tab, M or Escape for the menu"]];
     if ([...(navigator.getGamepads?.() || [])].some((p) => p?.connected)) rows.splice(0, rows.length,
       ["Move", "Left stick"], ["Attack", "X or RT (hold to repeat)"], ["Abilities", "Y, B and RB (they cost MP)"], ["Legendary skill", "LT"], ["Jester card", "LB"], ["Interact", "A (doors, chests, traders, bonfires)"], ["Potions", "D-pad left heals, right restores MP"], ["Map and menu", "D-pad up for the big map, Menu for skills, gear and settings"]);
     this.render(`<div class="panel" style="max-width:460px"><div class="panel-head"><h2>How to play</h2></div><div class="panel-body">
@@ -262,21 +304,21 @@ export class Menus {
   openPause(tab = this.lastTab || "skills") {
     if (!this.game.char || this.game.player?.dead) return;
     this.lastTab = tab;
-    const tabs = [["skills", "Skills"], ["gear", "Gear"], ["char", "Character"], ["codex", "Codex"]];
+    const tabs = [["skills", "Skills"], ["gear", "Gear"], ["char", "Character"], ["codex", "Codex"], ["settings", "Settings"]];
     const ch = this.game.char;
-    const body = tab === "skills" ? this.skillsHtml() : tab === "gear" ? this.gearHtml(false) : tab === "codex" ? this.codexHtml() : this.charHtml();
+    const body = tab === "skills" ? this.skillsHtml() : tab === "gear" ? this.gearHtml(false) : tab === "codex" ? this.codexHtml() : tab === "settings" ? this.settingsHtml() : this.charHtml();
     this.render(`<div class="panel">
       <div class="panel-head">
-        <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}${k === "skills" && ch.skillPoints ? ` (${ch.skillPoints})` : ""}</button>`).join("")}</div>
+        <nav class="tabs" aria-label="Pause menu">${tabs.map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ""}>${n}${k === "skills" && ch.skillPoints ? ` (${ch.skillPoints})` : ""}</button>`).join("")}</nav>
         <div class="spacer"></div><button class="x" data-act="close" aria-label="Close">${CLOSE}</button>
       </div>
       <div class="panel-body">${body}</div></div>`, "dim", true, `pause:${tab}`);
     this.on("[data-tab]", (el) => this.openPause(el.dataset.tab));
     this.on("[data-act=close]", () => this.close());
     this.on("[data-act=quit]", () => this.confirmQuit());
-    this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("char"); });
-    this.on("[data-vol]", (el) => { sfx.setVolume(+el.dataset.vol); this.openPause("char"); });
-    this.on("[data-music]", (el) => { const k = el.dataset.music; music.set(k, !music.settings[k]); this.openPause("char"); });
+    this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("settings"); });
+    this.on("[data-vol]", (el) => { sfx.setVolume(+el.dataset.vol); this.openPause("settings"); });
+    this.on("[data-music]", (el) => { const k = el.dataset.music; music.set(k, !music.settings[k]); this.openPause("settings"); });
     if (tab === "skills") this.bindSkills();
     if (tab === "codex") this.bindCodex(() => this.openPause("codex"));
     if (tab === "gear") this.bindGear(false);
@@ -314,21 +356,26 @@ export class Menus {
       ["Difficulty", `${difficulty(ch.difficulty).name}${ch.ascension ? ` · Ascension ${ch.ascension}` : ""}`]];
     const relics = (ch.relics || []).map((id) => RELICS[id]).filter(Boolean);
     const pacts = (ch.pacts || []).map((id) => SHRINES[id]).filter(Boolean);
-    const q = this.game.quality;
     return `<div class="gear-grid char-grid"><div><div class="stats-list">${rows.filter(([, b]) => b !== "None" && b !== 0).map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       ${relics.length ? `<div class="slot-label">Relics</div><ul class="asc-rules">${relics.map((r) => `<li><b>${r.icon} ${esc(r.name)}</b> ${esc(r.desc)}</li>`).join("")}</ul>` : ""}
       ${pacts.length ? `<div class="slot-label">Shrine pacts (until you rest)</div><ul class="asc-rules">${pacts.map((p) => `<li><b>${p.icon} ${esc(p.name)}</b> ${esc(p.deal)}</li>`).join("")}</ul>` : ""}
-      </div><div><div class="slot-label">Graphics</div>
-      <div class="potion-row"><button class="btn small ${q === "ultra" ? "primary" : ""}" data-gfx="ultra">Ultra<small>Real shadows</small></button><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High<small>Glow effects</small></button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low<small>Older phones</small></button></div>
-      <div class="slot-label">Sound effects</div>
-      <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}">${n}</button>`).join("")}</div>
-      <div class="slot-label">Music & vibration</div>
-      <div class="potion-row"><button class="btn small ${music.settings.music ? "primary" : ""}" data-music="music">Music: ${music.settings.music ? "On" : "Off"}</button><button class="btn small ${music.settings.vibrate ? "primary" : ""}" data-music="vibrate">Vibration: ${music.settings.vibrate ? "On" : "Off"}</button></div>
-      <div class="slot-label">This run</div><div class="potion-row"><button class="btn small" data-act="quit">Quit to title</button></div></div></div>
-      <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities, the gold button for your legendary skill. Keyboard: WASD, Space, 1-3, 4 legendary, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>
+      </div></div>
       <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>
       ${CURSES[this.game.curse] ? `<p class="empty-note"><b>${esc(CURSES[this.game.curse].name)}:</b> ${esc(curseText(this.game.curse))}</p>` : ""}
       <p class="empty-note">The ash meter under your bars fills while you explore. When it's full an Ash Hunter comes for you. It pauses once you're in the boss room.</p>`;
+  }
+
+  settingsHtml() {
+    const q = this.game.quality;
+    const profiles = [["ultra", "Ultra", "Real shadows"], ["high", "High", "Glow effects"], ["low", "Low", "Smoothest performance"]];
+    return `<div class="settings-grid"><section><h3>Graphics</h3><p class="empty-note">Graphics can adjust automatically when frames slow down.</p>
+      <div class="potion-row">${profiles.map(([id, name, desc]) => `<button class="btn small ${q === id ? "primary" : ""}" data-gfx="${id}" aria-pressed="${q === id}">${name}<small>${desc}</small></button>`).join("")}</div></section>
+      <section><h3>Audio & vibration</h3><div class="slot-label">Sound effects</div>
+      <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}" aria-pressed="${Math.abs(sfx.vol - v) < 0.01}">${n}</button>`).join("")}</div>
+      <div class="potion-row"><button class="btn small ${music.settings.music ? "primary" : ""}" data-music="music" aria-pressed="${!!music.settings.music}">Music: ${music.settings.music ? "On" : "Off"}</button><button class="btn small ${music.settings.vibrate ? "primary" : ""}" data-music="vibrate" aria-pressed="${!!music.settings.vibrate}">Vibration: ${music.settings.vibrate ? "On" : "Off"}</button></div></section>
+      <section><h3>Controls</h3><div class="controls-help"><b>Keyboard</b><span>WASD / arrows · Move<br>Space / J · Attack<br>1–4 · Abilities<br>Q / E · Potions<br>F · Interact · N · Map<br>Tab / M / Escape · Menu</span>
+      <b>Touch</b><span>Drag on the left to move. Use the buttons on the right to act.</span><b>Controller</b><span>Left stick to move. Menu opens this screen. Use the D-pad to navigate.</span></div></section>
+      <section><h3>This run</h3><button class="btn small" data-act="quit">Quit to title</button></section></div>`;
   }
 
   // ---------------- skills ----------------

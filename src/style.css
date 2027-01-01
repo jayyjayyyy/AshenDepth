@@ -629,3 +629,27 @@ svg .pad-focus { filter: drop-shadow(0 0 5px #ffd24a); }
   .toast { font-size: 12px; padding: 5px 10px; white-space: normal; max-width: 300px; width: max-content; text-align: center; }
   .ability .plate, .ability.legend .plate { max-width: 82px; }
 }
+
+/* Keep settings readable on narrow screens and easy to scan on desktop. */
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.settings-grid section { min-width: 0; padding: 12px; border: 1px solid var(--line); background: #171a1e; border-radius: 8px; }
+.settings-grid h3 { margin: 0 0 8px; color: #ffe6c8; font: 600 17px var(--serif); }
+.settings-grid .potion-row { flex-wrap: wrap; }
+.settings-grid .empty-note { margin: 4px 0 10px; }
+.controls-help { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; font-size: 13px; line-height: 1.45; }
+.controls-help b { color: #ffd08a; }
+.controls-help span { color: var(--text); }
+.stat-panel:focus-visible, #minimap:focus-visible, #screen button:focus-visible, #screen select:focus-visible {
+  outline: 2px solid #ffd24a; outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .settings-grid { grid-template-columns: 1fr; gap: 10px; }
+  .settings-grid section { padding: 10px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  #controls button[data-key]::after {
+    content: attr(data-key); position: absolute; top: 0; left: 0; z-index: 7;
+    min-width: 19px; padding: 2px 4px; border: 1px solid #ad8855; border-radius: 4px;
+    background: #17110d; color: #ffe6c8; font: 700 11px/1.2 var(--sans); pointer-events: none;
+  }
+}
