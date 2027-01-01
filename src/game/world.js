@@ -4,9 +4,10 @@ import { makeRng } from "./rng.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
-import { dress } from "./props.js";
+import { dress, scatterProp, loadProp, createPropBatches } from "./props.js";
 import { buildWallDecor } from "./walldecor.js";
 import { groupStoneBox } from "./graphics.js";
+import { secretDoorFace } from "./secret-door.js";
 
 export const TILE = 2; // world units per tile
 
@@ -269,7 +270,22 @@ export class Level {
       });
       pillars.castShadow = plinth.castShadow = true;
       this.group.add(pillars, plinth);
-      this.pillars = { spots: pillarSpots, pillars, plinth };
+      const state = this.pillars = { spots: pillarSpots, pillars, plinth, cleared: new Set(), modelSlots: [] };
+      loadProp("carved_pillar").then((src) => {
+        if (!src) return;
+        const batches = createPropBatches(src, pillarSpots.map(([x, z]) => ({ x, z })), false, true);
+        if (!batches.length) return;
+        const none = new THREE.Matrix4().makeScale(0, 0, 0);
+        for (const batch of batches) {
+          batch.castShadow = true;
+          batch.propSpotIndices.forEach((spot, index) => {
+            (state.modelSlots[spot] ||= []).push({ batch, index });
+            if (state.cleared.has(spot)) batch.setMatrixAt(index, none);
+          });
+          batch.instanceMatrix.needsUpdate = true; this.group.add(batch);
+        }
+        pillars.visible = plinth.visible = false;
+      });
     }
 
     const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
@@ -289,14 +305,19 @@ export class Level {
     }
 
     // Rubble and bones for texture.
-    const rubbleGeo = new THREE.DodecahedronGeometry(0.25, 0);
+    const rubbleGeo = new THREE.DodecahedronGeometry(0.25, 0), rubbleSpots = [], rubbleFallback = [], boneSpots = [], boneFallback = [];
     for (let k = 0; k < floors.length / 25; k++) {
       const [x, y] = floors[Math.floor(rng() * floors.length)];
       const r = new THREE.Mesh(rubbleGeo, rubbleMat);
       r.position.set(x * TILE + 0.3 + rng() * 1.4, 0.05, y * TILE + 0.3 + rng() * 1.4);
       r.scale.setScalar(0.5 + rng()); r.rotation.set(rng() * 3, rng() * 3, 0);
       this.group.add(r);
+      const spot = { x: r.position.x, z: r.position.z, r: r.rotation.y, s: r.scale.x * 0.65 };
+      if (k % 5 === 0) { boneSpots.push(spot); boneFallback.push(r); }
+      else { rubbleSpots.push(spot); rubbleFallback.push(r); }
     }
+    scatterProp(this.group, "dungeon_rubble", rubbleSpots, rubbleFallback);
+    scatterProp(this.group, "bone_scatter", boneSpots, boneFallback);
 
     // Moss, ivy, hanging strands, damp streaks, mushrooms and cobwebs on the walls.
     let density = 1;
@@ -313,6 +334,10 @@ export class Level {
     const P = this.pillars, k = P ? P.spots.findIndex(([px, pz]) => Math.hypot(px - x, pz - z) < 1.3) : -1;
     if (k < 0) return;
     const none = new THREE.Matrix4().makeScale(0, 0, 0);
+    P.cleared.add(k);
+    for (const { batch, index } of P.modelSlots[k] || []) {
+      batch.setMatrixAt(index, none); batch.instanceMatrix.needsUpdate = true;
+    }
     P.pillars.setMatrixAt(k, none); P.plinth.setMatrixAt(k * 2, none); P.plinth.setMatrixAt(k * 2 + 1, none);
     P.pillars.instanceMatrix.needsUpdate = P.plinth.instanceMatrix.needsUpdate = true;
   }
@@ -356,7 +381,6 @@ export class Level {
   // A slightly paler, glowing-cracked wall over the plug tiles. Blocks movement until broken.
   buildCrack(faceMat, capMat) {
     const s = this.map.crack, g = new THREE.Group();
-    const crackMat = new THREE.MeshStandardMaterial({ color: 0xff8a3a, emissive: 0xff5a10, emissiveIntensity: 1.6 });
     const tint = (m) => { const c = weather(m.clone(), m === capMat ? "cap" : "wall"); c.color = new THREE.Color(0xb8a898); return c; };
     const fm = tint(faceMat), cm = tint(capMat);
     for (const t of s.plug) {
@@ -368,18 +392,10 @@ export class Level {
     // Zigzag cracks on the face that points into the neighbour room, and across the top.
     const mid = this.tileCenter(s.plug[1].x, s.plug[1].y);
     const nx = -s.dir.x, nz = -s.dir.y; // outward normal (toward the room you're standing in)
-    const side = { x: nz, z: nx };
-    for (let k = 0; k < 7; k++) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.75, 0.09), crackMat);
-      const along = (k - 3) * 0.55;
-      seg.position.set(mid.x + nx * (TILE / 2 + 0.02) + side.x * along, 0.5 + (k % 3) * 0.75, mid.z + nz * (TILE / 2 + 0.02) + side.z * along);
-      seg.rotation.set(side.z * (k % 2 ? 0.6 : -0.6), 0, side.x * (k % 2 ? 0.6 : -0.6));
-      g.add(seg);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.9), crackMat);
-      top.position.set(mid.x + side.x * along * 1.6, 3.22, mid.z + side.z * along * 1.6);
-      top.rotation.y = k * 0.9;
-      g.add(top);
-    }
+    const fissures = secretDoorFace({ width: TILE * 3, color: 0xff8a3a, kind: "crack" });
+    fissures.position.set(mid.x + nx * (TILE / 2 + 0.015), 1.6, mid.z + nz * (TILE / 2 + 0.015));
+    fissures.rotation.y = Math.atan2(nx, nz);
+    g.add(fissures);
     const light = new THREE.PointLight(0xff7a2a, 6, 7, 1.8);
     light.position.set(mid.x + nx * 1.6, 1.4, mid.z + nz * 1.6); g.add(light);
     this.group.add(g);

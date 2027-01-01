@@ -107,6 +107,7 @@ export function keysForFloor(floor, classId, equipment = {}) {
   keys.add("trader");
   keys.add("stalker");
   const n = Math.max(1, floor || 1);
+  if (n === 5) keys.add("imp");
   for (const [id, m] of Object.entries(MOBS)) {
     if ((m.minFloor || 1) <= n) keys.add(m.model || id);
   }
@@ -1512,7 +1513,7 @@ export class Avatar {
       this.swingDelay = timing.delay;
       this.swingT = this.swingDelay ? 0 : timing.duration;
       this.lunge = hero ? { t: 0, dur: timing.end, delay: timing.delay, strike: hitIn, dist: big ? 0.7 : 0.45, pitch: big ? 0.26 : 0.16 } : null;
-      this.motion.attack({ strikeIn: hitIn, end: timing.end, big: kind === "skill", ranged: this.ranged, aim: 0 });
+      this.motion.attack({ strikeIn: hitIn, end: timing.end, big: kind === "skill", ranged: this.ranged, aim: 0, move });
       return { strikeIn: hitIn, dur: timing.end, big };
     }
     const { full, strike } = A[clip];
@@ -1545,7 +1546,7 @@ export class Avatar {
     const reach = this.closeGap(hero, big, move === "attack");
     if (hero) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: reach.dist, pitch: big ? 0.3 : 0.18 };
     else if (reach.dist > 0.05) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: reach.dist, pitch: 0 };
-    this.motion.attack({ strikeIn, end, big: kind === "skill", ranged: this.ranged, aim: reach.aim });
+    this.motion.attack({ strikeIn, end, big: kind === "skill", ranged: this.ranged, aim: reach.aim, move });
     return { strikeIn, dur: end, big, clip: full.name };
   }
 

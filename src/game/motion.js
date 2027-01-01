@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { advancePhysics, slideXZ } from "./physics.js";
+import { bindCreatureMotion, applyCreatureMotion } from "./creature-motion.js";
 
 // Natural movement for every character, layered on top of the model's own clips each frame.
 //
@@ -204,6 +205,7 @@ export class Motion {
     this.body = body; this.info = info;
     this.saved = { p: body.position.clone(), r: body.rotation.clone(), s: body.scale.clone() };
     this.rig = info ? findRig(body) : null;
+    this.creatureRig = info ? bindCreatureMotion(body, this.av.key) : null;
     this.inert = null; this.feet = null; this.grip = null;
     const R = this.rig;
     if (!R) return;
@@ -346,9 +348,9 @@ export class Motion {
     return hitIn + SLAM_HOLD + SLAM_RISE;
   }
 
-  attack({ strikeIn, end, big, ranged, aim }) {
+  attack({ strikeIn, end, big, ranged, aim, move = "attack" }) {
     this.slamming = null;
-    this.swing = { t: 0, strikeIn, end, amp: ranged ? 0 : big ? 1.25 : 1, aim, big };
+    this.swing = { t: 0, strikeIn, end, amp: ranged ? 0 : big ? 1.25 : 1, aim, big, move };
     if (big && !ranged) this.crouch(0.32, strikeIn * 0.6);
   }
 
@@ -414,10 +416,12 @@ export class Motion {
       const P = av.parts;
       if (P?.cape) { P.cape.rotation.x += clamp(-lagX, -0.1, 0.5); P.cape.rotation.z += lagZ * 0.6; }
       if (P?.tail) P.tail.rotation.y += lagYaw;
+      applyCreatureMotion(this.creatureRig, S);
       return;
     }
     this.humanoid(dt, { dip, hx, hz, px, pz, lagYaw, lagX, lagZ, S });
     this.chains(lagYaw, lagX, lagZ);
+    applyCreatureMotion(this.creatureRig, S);
   }
 
   // World-space x/z turned into the character's own x/z.

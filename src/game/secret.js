@@ -6,6 +6,7 @@ import { textures } from "./textures.js";
 import { disposeObject } from "./dispose.js";
 import { sfx } from "./sfx.js";
 import { TILE } from "./world.js";
+import { secretDoorFace } from "./secret-door.js";
 
 // Secret vault (layout from world/dungeon.js placeSecret). A wall with faint runes seals a hidden
 // room. Four dials stand in front of it; four clue tablets elsewhere on the floor tell you how to
@@ -67,11 +68,15 @@ export class SecretVault {
       this.seal.add(block);
       lv.blocked.add(t.y * this.map.w + t.x);
     }
-    // Rune ring on the face toward the host room.
+    // The carved face moves with the seal as it sinks.
     const mid = lv.tileCenter(sec.seal[1].x, sec.seal[1].y);
+    const carving = secretDoorFace({ width: TILE * 3, color: 0xb070ff, wall: tex.wall });
+    carving.position.set(mid.x - dx * (TILE / 2 + 0.012), 1.6, mid.z - dy * (TILE / 2 + 0.012));
+    carving.rotation.y = Math.atan2(-dx, -dy);
+    this.seal.add(carving);
     const rune = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.85, 6), this.runeMat);
     const glyph = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.33, 3), this.runeMat);
-    for (const r of [rune, glyph]) { r.position.set(mid.x - dx * (TILE / 2 + 0.02), 1.6, mid.z - dy * (TILE / 2 + 0.02)); r.rotation.y = Math.atan2(-dx, -dy); this.seal.add(r); }
+    for (const r of [rune, glyph]) { r.position.set(mid.x - dx * (TILE / 2 + 0.22), 1.6, mid.z - dy * (TILE / 2 + 0.22)); r.rotation.y = Math.atan2(-dx, -dy); this.seal.add(r); }
     this.group.add(this.seal);
     lv.flowFrom = -1;
 

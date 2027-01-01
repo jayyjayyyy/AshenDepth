@@ -6,6 +6,7 @@ import { textures } from "./textures.js";
 import { disposeObject } from "./dispose.js";
 import { sfx } from "./sfx.js";
 import { TILE } from "./world.js";
+import { secretDoorFace } from "./secret-door.js";
 
 // Mythic Sanctum (layout from world/dungeon.js placeSanctum). Stages:
 //   1. outer  — a rune-carved wall seals the Antechamber. Four soul pillars stand in four other
@@ -52,7 +53,9 @@ export class Sanctum {
     const runeMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
     const face = new THREE.Group();
     face.position.set(mid.x - dx * (TILE / 2 + 0.02), 1.6, mid.z - dy * (TILE / 2 + 0.02)); face.rotation.y = Math.atan2(-dx, -dy);
-    face.add(new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 8), runeMat));
+    face.add(secretDoorFace({ width: TILE * 3, color, kind: "sanctum", wall: tex.wall }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 8), runeMat);
+    ring.position.z = 0.22; face.add(ring);
     g.add(face);
     this.group.add(g);
     return { g, mid, face, runeMat, front: V(mid.x - dx * TILE * 1.2, mid.z - dy * TILE * 1.2), sinking: 0 };
@@ -70,12 +73,12 @@ export class Sanctum {
     this.outer = this.makeSeal(sc.outer, 0xff3d6e);
     sc.order.forEach((col, k) => {
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshStandardMaterial({ color: COLOR_HEX[col], emissive: COLOR_HEX[col], emissiveIntensity: 1.5 }));
-      gem.position.set(-0.75 + k * 0.5, 0.25, 0.05);
+      gem.position.set(-0.75 + k * 0.5, 0.25, 0.32);
       this.outer.face.add(gem);
       // Tally marks under each gem: 1, 2, 3, 4.
       for (let d = 0; d <= k; d++) {
         const mark = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-        mark.position.set(-0.75 + k * 0.5 + (d - k / 2) * 0.07, -0.05, 0.05);
+        mark.position.set(-0.75 + k * 0.5 + (d - k / 2) * 0.07, -0.05, 0.32);
         this.outer.face.add(mark);
       }
     });

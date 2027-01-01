@@ -8,6 +8,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossDepth } from "../data/enemies.js";
+import { MERCHANT_DEMON, merchantDemonLevel, merchantDemonRewards } from "../data/merchant-demon.js";
 import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
@@ -354,7 +355,7 @@ export class Game {
       const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
       const stock = traderStock(this.rng, n, this.char.classId);
       for (const it of stock) it.price = Math.round(it.price * this.asc.tradePrice);
-      this.trader = { pos: tpos, avatar: av, stock };
+      this.trader = { pos: tpos, avatar: av, stock, kind: "trader", r: 0.75 };
       this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
     } else {
       p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
@@ -501,7 +502,8 @@ export class Game {
 
   // opts (secret vault guardian): def (stats to use instead), hpMul, secret, name.
   spawnBossLike(kind, id, pos, opts = {}) {
-    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), s = scaleFor(this.floor), D = difficulty(this.char.difficulty), A = this.asc;
+    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), scaleFloor = opts.scaleFloor ?? this.floor;
+    const s = scaleFor(scaleFloor), D = difficulty(this.char.difficulty), A = this.asc;
     const e = {
       kind, type: id, def: d, name: opts.name || d.name, secret: !!opts.secret, hp: d.hp * s.hp * (opts.hpMul || 1) * D.enemyHp * A.enemyHp * (kind === "boss" ? A.bossHp : 1), atk: d.atk * s.atk * D.enemyAtk * A.enemyAtk, defn: d.def, speed: d.speed, r: d.radius,
       xp: Math.round(d.xp * s.xp * D.reward), gold: d.gold.map((g) => Math.round(g * s.gold * D.reward)),
@@ -511,7 +513,7 @@ export class Game {
     this.applyCurseTo(e);
     // Floor bosses: a bit harder every floor down.
     if (kind === "boss" && !opts.secret) {
-      const D = bossDepth(this.floor);
+      const D = bossDepth(scaleFloor);
       e.hp *= D.hp; e.atk *= D.atk; e.paceMul = D.pace; e.enrageAt = D.enrageAt;
     }
     e.maxHp = e.hp;
@@ -1109,10 +1111,10 @@ export class Game {
     }
   }
 
-  // Hitting the trader three times turns him into a secret boss.
+  // Other rest floors retain the original three-hit encounter.
   pokeTrader() {
     const t = this.trader, p = this.player;
-    if (!t || this.bossLocked) return;
+    if (!t || this.bossLocked || this.floor === 5) return;
     const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz);
     if (d > 3.5 || (dx * p.face.x + dz * p.face.z) / (d || 1) < 0.5) return;
     if (this.time - (t.pokeT ?? -99) > 6) t.pokes = 0;
@@ -1129,6 +1131,45 @@ export class Game {
     this.ui.banner("Mordecai the Hoarder", "\"Everything's for sale. Including you.\"");
     music.setMood("boss"); music.vibrate(200); this.shake = 0.5;
     setFlag("secretSeen");
+  }
+
+  transformMerchant() {
+    const t = this.trader;
+    if (!t || this.floor !== 5 || this.bossLocked) return;
+    const pos = t.pos.clone();
+    if (!this.level.fits(pos.x, pos.z, MERCHANT_DEMON.radius)) {
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, x = pos.x + Math.cos(a) * 1.5, z = pos.z + Math.sin(a) * 1.5;
+        if (this.level.fits(x, z, MERCHANT_DEMON.radius)) { pos.set(x, 0, z); break; }
+      }
+    }
+    t.avatar.dispose(); this.trader = null;
+    const level = merchantDemonLevel(this.char.level);
+    const e = this.spawnBossLike("boss", "merchant_demon", pos, { def: MERCHANT_DEMON, scaleFloor: level });
+    e.merchantDemon = true; e.asleep = false; e.aggro = true; e.actionCd = 1.5;
+    this.boss = e; this.bossLocked = true; this.bossDead = false; this.bossHitTaken = false;
+    this.fx.ring(pos, 4, 0xb070ff, 0.8);
+    this.fx.sparks(V(pos.x, pos.z), 0xff6733, 40, 10);
+    this.ui.setBoss(e);
+    this.ui.banner(e.name, `Level ${level} · Claws and arcane magic`);
+    music.setMood("boss"); music.vibrate(200); this.shake = 0.5;
+    setFlag("secretSeen");
+  }
+
+  merchantDemonDefeated(e) {
+    this.bossDead = true; this.bossLocked = false; this.boss = null;
+    this.slowMo = 0.9; sfx.play("victory"); this.track("bosses");
+    this.char.bossKills = (this.char.bossKills || 0) + 1;
+    if (!this.bossHitTaken) this.track("flawlessBoss");
+    this.ui.setBoss(null); music.setMood("calm");
+    const spots = [];
+    for (const [dx, dz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [0, 0]]) {
+      const x = e.pos.x + dx, z = e.pos.z + dz;
+      if (this.level.fits(x, z, 0.5)) spots.push(V(x, z));
+    }
+    const rewards = merchantDemonRewards(Math.random, this.floor);
+    rewards.forEach((item, i) => this.dropItem(spots[i] || spots[0] || e.pos, null, item));
+    this.ui.banner(`${e.name} defeated!`, "Two Mythic weapons dropped.");
   }
 
   // A note from someone who came before, on some floors. Each one is found once, ever.
@@ -1246,13 +1287,21 @@ export class Game {
   mpCost(a) { return a.mp ? Math.round(a.mp * this.stats.mods.mpCost * (this.char.equipment.weapon?.sig === "hierophant" ? 0.8 : 1)) : 0;
   }
 
+  // Only the floor-five merchant can be targeted by player attacks.
+  *playerTargets() {
+    yield* this.enemies;
+    if (this.floor === 5 && this.trader) yield this.trader;
+  }
+
   // Nearest visible enemy within range, for auto-aim.
   autoTarget(range = 13) {
     const p = this.player;
     let best = null, bd = range;
-    for (const e of this.enemies) {
+    for (const e of this.playerTargets()) {
       if (e.dying || e.asleep) continue;
       const d = dist2(e.pos, p.pos);
+      if (e.kind === "trader" && d > 0.5 &&
+        ((e.pos.x - p.pos.x) * p.face.x + (e.pos.z - p.pos.z) * p.face.z) / d < 0.75) continue;
       if (d < bd && this.level.lineOfSight(p.pos, e.pos)) { bd = d; best = e; }
     }
     return best;
@@ -1361,7 +1410,7 @@ export class Game {
               this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range * (big ? 1.15 : 1), e.arc, color, 0.9, big ? 0.26 : 0.2, big ? 0.34 : 0.28);
               this.fx.slash(p.pos, Math.atan2(dir.x, dir.z), e.range * (big ? 1.05 : 0.85), color, big);
               this.tryHitCrack(p.pos, e.range + 0.3, dir);
-              for (const en of this.enemies) {
+              for (const en of this.playerTargets()) {
                 if (en.dying || en.asleep) continue;
                 const dx = en.pos.x - p.pos.x, dz = en.pos.z - p.pos.z, d = Math.hypot(dx, dz);
                 if (d > e.range + en.r) continue;
@@ -1590,7 +1639,7 @@ export class Game {
     const card = p.hand[0], C = JESTER_CARDS[card];
     if (card === "swap") {
       const t = this.autoTarget(12);
-      if (!t || t.kind === "boss") { this.ui.floater(p.pos, t ? "Too heavy to swap!" : "No one to swap with", "info"); return false; }
+      if (!t || t.kind === "boss" || t.kind === "trader") { this.ui.floater(p.pos, t ? "Too heavy to swap!" : "No one to swap with", "info"); return false; }
       const from = p.pos.clone();
       if (!this.level.fits(t.pos.x, t.pos.z, p.r) || !this.level.fits(from.x, from.z, t.r)) { this.ui.floater(p.pos, "No room to swap", "info"); return false; }
       p.pos.copy(t.pos); t.pos.copy(from);
@@ -1765,6 +1814,7 @@ export class Game {
 
   // ================= damage =================
   hitEnemy(e, base, o = {}) {
+    if (e.kind === "trader") { if (e === this.trader) this.transformMerchant(); return; }
     if (e.dying) return;
     const st = this.stats;
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
@@ -2099,6 +2149,7 @@ export class Game {
     else if (e.sanctum) this.sanctum?.reward(e);
     else if (e.secret) this.secret?.reward(e);
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini", undefined, this.char.classId));
+    else if (e.merchantDemon) this.merchantDemonDefeated(e);
     else if (e.kind === "boss") this.bossDefeated(e);
     else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob", undefined, this.char.classId));
     if (lv) this.levelUp(lv); // after the kill's own banner, so both get read
@@ -2566,12 +2617,24 @@ export class Game {
       }
       case "melee_chase": {
         e.t -= dt;
-        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack("attack", 0.5); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); bossSound("boss_swing", e); }
+        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack("attack", 0.5, e.merchantDemon ? "claw" : "attack"); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); bossSound("boss_swing", e); }
         return this.chase(e, dt, speed * 1.1, d);
       }
       case "melee_wind": {
         e.t -= dt;
-        if (e.t <= 0) { bossSound("boss_hit", e); if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
+        if (e.t <= 0) {
+          bossSound("boss_hit", e);
+          if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e);
+          this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2);
+          if (e.merchantDemon) {
+            const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, len = Math.hypot(dx, dz) || 1;
+            for (const k of [-1, 0, 1]) {
+              const swipe = V(e.pos.x + k * dz / len * 0.3, e.pos.z - k * dx / len * 0.3);
+              this.fx.slash(swipe, Math.atan2(dx, dz), e.r + 2.8, 0xff6944, true);
+            }
+          } else this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25);
+          e.state = "chase"; e.actionCd = pace;
+        }
         return false;
       }
       case "slam_wind": {
@@ -3065,7 +3128,7 @@ export class Game {
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
       if (done && pr.owner === "player" && !pr.ally) this.tryHitCrack(pr.pos, 0.6 + (pr.radius || 0));
       if (!done && pr.owner === "player") {
-        for (const e of this.enemies) {
+        for (const e of pr.ally ? this.enemies : this.playerTargets()) {
           if (e.dying || e.asleep || pr.hit.has(e)) continue;
           if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
             pr.hit.add(e);
@@ -3087,7 +3150,7 @@ export class Game {
           if (pr.el) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.7); this.fx.magic.blast(pr.pos, pr.radius, pr.el); }
           else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
           if (pr.status?.juice && !pr.el) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
-          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true, boomed: true });
+          for (const e of pr.ally ? this.enemies : this.playerTargets()) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true, boomed: true });
         } else if (pr.el) {
           // Fizzles against a wall, or lands on you.
           if (!pr.hit.size) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.6); if (pr.left > 0) sfx.play(ELEMENTS[pr.el].boom, pr.pos, { vol: 0.4, gap: 0.09 }); }
@@ -3126,7 +3189,7 @@ export class Game {
       if (z.sfx) sfx.play(z.sfx, z.pos);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
       if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg, z.src); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
-      else { this.tryHitCrack(z.pos, z.radius); for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos, boomed: true }); }
+      else { this.tryHitCrack(z.pos, z.radius); for (const e of z.owner === "player" ? this.playerTargets() : this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos, boomed: true }); }
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
     }
@@ -3138,12 +3201,12 @@ export class Game {
       t.arm -= dt; t.life -= dt;
       t.mesh.children[1].rotation.y += dt * 2;
       let fire = false;
-      if (t.arm <= 0) for (const e of this.enemies) if (!e.asleep && !e.dying && dist2(e.pos, t.pos) < t.radius * 0.6 + e.r) { fire = true; break; }
+      if (t.arm <= 0) for (const e of this.playerTargets()) if (!e.asleep && !e.dying && dist2(e.pos, t.pos) < t.radius * 0.6 + e.r) { fire = true; break; }
       if (fire) {
         sfx.play(t.sfx || "snare", t.pos);
         this.fx.ring(t.pos, t.radius, t.status.root ? 0xc8a050 : 0xff4ad0, 0.4);
         this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
-        for (const e of [...this.enemies]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos }); if (this.char.classId === "ranger") this.markEnemy(e); }
+        for (const e of [...this.playerTargets()]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos }); if (this.char.classId === "ranger" && e.kind !== "trader") this.markEnemy(e); }
       }
       if (fire || t.life <= 0) { disposeObject(t.mesh); this.traps.splice(i, 1); }
     }

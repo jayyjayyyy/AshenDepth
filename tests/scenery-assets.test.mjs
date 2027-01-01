@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import * as THREE from "three";
+import { createPropBatches } from "../src/game/props.js";
+import { Level } from "../src/game/world.js";
+
+for (const [name, height] of Object.entries({ cave_fungi: 0.48, dungeon_rubble: 0.5, mineral_outcrop: 1.15, carved_pillar: 3.25, bone_scatter: 0.32 })) {
+  const glb = fs.readFileSync(new URL(`../public/models/props/${name}.glb`, import.meta.url));
+  assert.equal(glb.readUInt32LE(0), 0x46546c67, name);
+  assert.equal(glb.readUInt32LE(4), 2, name);
+  assert.equal(glb.readUInt32LE(8), glb.length, name);
+  assert.ok(glb.length < 300000, name);
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
+  const primitive = json.meshes[0].primitives[0], pos = json.accessors[primitive.attributes.POSITION];
+  const matrix = json.nodes[0].matrix;
+  assert.ok(Math.abs((pos.max[1] - pos.min[1]) * matrix[5] - height) < 1e-5, name);
+  assert.ok(Math.abs(pos.min[1] * matrix[5] + matrix[13]) < 1e-5, name);
+  assert.ok(json.images?.length && json.images[0].bufferView != null, name);
+  if (name === "carved_pillar") assert.ok(Math.max(pos.max[0]-pos.min[0], pos.max[2]-pos.min[2]) * matrix[0] <= 0.821);
+}
+
+const source = new THREE.Group();
+const model = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+model.position.set(1, 2, 3); source.add(model);
+const batches = createPropBatches(source, [{ x: 2, z: 4, s: 2 }, { x: 25, z: 4, s: 1 }], true, true);
+assert.equal(batches.length, 2, "distant regions are culled separately");
+assert.deepEqual(batches.map(b => b.propSpotIndices), [[0], [1]]);
+const matrix = new THREE.Matrix4(); batches[0].getMatrixAt(0, matrix);
+const at = new THREE.Vector3().setFromMatrixPosition(matrix);
+assert.deepEqual(at.toArray(), [4, 4, 10], "nested model transforms are preserved");
+assert.notEqual(batches[0].material, model.material, "glow does not alter the shared material");
+
+// A pillar removed for a passage stays hidden even if its model loads later.
+const plain = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);
+const caps = new THREE.InstancedMesh(plain.geometry, plain.material, 2);
+const state = { spots: [[0, 0]], pillars: plain, plinth: caps, cleared: new Set(), modelSlots: [[{ batch: batches[0], index: 0 }]] };
+Level.prototype.clearPillar.call({ pillars: state }, 0, 0);
+assert.ok(state.cleared.has(0));
+batches[0].getMatrixAt(0, matrix);
+assert.equal(matrix.elements[0], 0);
+console.log("Scenery assets passed");

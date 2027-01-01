@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { share } from "./dispose.js";
+import { scatterProp } from "./props.js";
 
 // Overgrowth on the dungeon walls: moss carpets on the wall tops, moss spilling over the
 // edges in hanging strands, climbing ivy, moss patches and creeping moss where the wall meets the
@@ -252,7 +253,7 @@ function mushroomCluster(glow) {
 // torches: positions to keep clear. floor: dungeon depth (more glowing mushrooms deeper).
 export function buildWallDecor(group, { walls, isFloor, rng, torches, floor = 1, TILE = 2, density = 1 }) {
   const k = getKit();
-  const lists = { capMoss: [], capMoss2: [], hang: [], ivy: [], facePatch: [], stain: [], creep: [], shroom: [], glow: [], web: [] };
+  const lists = { capMoss: [], capMoss2: [], hang: [], ivy: [], facePatch: [], stain: [], creep: [], shroom: [], glow: [], web: [], mineral: [] };
   const nearTorch = (x, z) => torches.some((t) => Math.abs(t.x - x) < 1.3 && Math.abs(t.z - z) < 1.3);
   const chance = (p) => rng() < p * density;
   const glowP = Math.min(0.6, 0.05 + floor * 0.025); // share of mushroom clusters that glow
@@ -286,6 +287,7 @@ export function buildWallDecor(group, { walls, isFloor, rng, torches, floor = 1,
       // Moss creeping across the floor from the foot of the wall (half of it tucked under the wall).
       if (chance(0.36)) { const p = along((rng() - 0.5) * 1.4), o = out(0.25 + rng() * 0.3); lists.creep.push({ x: p.x + o.x, z: p.z + o.z, sx: 1.2 + rng() * 1.2, sz: 0.9 + rng() * 0.9, r: rot, spin: (rng() - 0.5) * 0.6, y: 0.008 + rng() * 0.004 }); }
       if (chance(0.09)) { const p = along((rng() - 0.5) * 1.4), o = out(0.25 + rng() * 0.15); (rng() < glowP ? lists.glow : lists.shroom).push({ x: p.x + o.x, z: p.z + o.z, s: 0.8 + rng() * 0.9, r: rng() * 6 }); }
+      else if (chance(0.025 * w)) { const p = along((rng() - 0.5) * 1.1), o = out(0.48 + rng() * 0.15); lists.mineral.push({ x: p.x + o.x, z: p.z + o.z, s: 0.65 + rng() * 0.5, r: rng() * 6 }); }
     }
   }
   // Cobwebs in inside corners: a floor tile with walls on two touching sides (only corners the camera sees).
@@ -309,7 +311,7 @@ export function buildWallDecor(group, { walls, isFloor, rng, torches, floor = 1,
     const m = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => { dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); place(it); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); if (tint) { tint(it, col); m.setColorAt(i, col); } });
     m.receiveShadow = true;
-    group.add(m);
+    group.add(m); return m;
   };
   const green = (it, c) => { const v = 0.78 + rng() * 0.3; c.setRGB(v * (0.9 + rng() * 0.15), v, v * (0.85 + rng() * 0.15)); };
   const flat = (it) => { dummy.position.set(it.x, it.y, it.z); dummy.rotation.set(-Math.PI / 2, 0, it.r); dummy.scale.set(it.s, it.s * (0.75 + ((it.r * 7) % 0.5)), 1); };
@@ -320,8 +322,11 @@ export function buildWallDecor(group, { walls, isFloor, rng, torches, floor = 1,
   add(k.hangPlane, k.stainMat, lists.stain, (it) => { dummy.position.set(it.x, it.y, it.z); dummy.rotation.y = it.r; dummy.scale.set(it.sx, it.sy, 1); });
   add(k.plane, k.mossMat, lists.facePatch, (it) => { dummy.position.set(it.x, it.y, it.z); dummy.rotation.set(0, it.r, 0); dummy.rotateZ(it.spin); dummy.scale.set(it.s, it.s * 0.7, 1); }, green);
   add(k.plane, k.mossMat2, lists.creep, (it) => { dummy.position.set(it.x, it.y, it.z); dummy.rotation.set(-Math.PI / 2, 0, it.r + it.spin); dummy.scale.set(it.sx, it.sz, 1); }, green);
-  add(k.shroomGeo, k.shroomMat, lists.shroom, (it) => { dummy.position.set(it.x, 0, it.z); dummy.rotation.y = it.r; dummy.scale.setScalar(it.s); });
-  add(k.glowGeo, k.glowMat, lists.glow, (it) => { dummy.position.set(it.x, 0, it.z); dummy.rotation.y = it.r; dummy.scale.setScalar(it.s); });
+  const shrooms = add(k.shroomGeo, k.shroomMat, lists.shroom, (it) => { dummy.position.set(it.x, 0, it.z); dummy.rotation.y = it.r; dummy.scale.setScalar(it.s); });
+  const glow = add(k.glowGeo, k.glowMat, lists.glow, (it) => { dummy.position.set(it.x, 0, it.z); dummy.rotation.y = it.r; dummy.scale.setScalar(it.s); });
+  scatterProp(group, "cave_fungi", lists.shroom, [shrooms]);
+  scatterProp(group, "cave_fungi", lists.glow, [glow], true);
+  scatterProp(group, "mineral_outcrop", lists.mineral);
   // Webs: a square plane tilted across the corner, hanging down from the top.
   add(k.webGeo, k.webMat, lists.web, (it) => {
     dummy.position.set(it.x, it.y, it.z);
