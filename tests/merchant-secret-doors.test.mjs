@@ -64,6 +64,16 @@ assert.equal(game.boss.merchantDemon, true);
 assert.equal(game.bossLocked, true);
 game.hitEnemy(merchant, 1);
 assert.equal(disposed, 1);
+// He warns longer than other bosses before his claws: pose, danger circle and hit all share the same time.
+for (const merchantDemon of [true, false]) {
+  const times = [], e = { kind: "boss", merchantDemon, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 1, speed: 1, pos: new THREE.Vector3(), state: "melee_chase", t: 1 };
+  e.avatar = { materials: [], attack: (kind, t) => times.push(t) };
+  const g = Object.assign(Object.create(Game.prototype), { char: {}, player: { pos: new THREE.Vector3(2, 0, 0), r: 0.5 }, fx: { telegraph: (pos, r, t) => times.push(t) }, chase: () => false });
+  g.bossAI(e, 0.01, 2, 4);
+  assert.equal(e.state, "melee_wind");
+  assert.deepEqual([...times, e.t], Array(3).fill(merchantDemon ? MERCHANT_DEMON.windup.claws : 0.5));
+}
+assert.ok(MERCHANT_DEMON.windup.claws > 0.5);
 // After his claws he stands still for a moment, then goes back to the chase.
 {
   const e = { kind: "boss", merchantDemon: true, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 1, pos: new THREE.Vector3(), state: "melee_wind", t: 0 };

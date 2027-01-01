@@ -2659,7 +2659,10 @@ export class Game {
       }
       case "melee_chase": {
         e.t -= dt;
-        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack("attack", 0.5, e.merchantDemon ? "claw" : "attack"); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); bossSound("boss_swing", e); }
+        if (d < e.r + 2.2 || e.t <= 0) {
+          const wind = e.merchantDemon ? e.def.windup.claws : 0.5;
+          e.state = "melee_wind"; e.t = wind; e.avatar.attack("attack", wind, e.merchantDemon ? "claw" : "attack"); this.fx.telegraph(e.pos, e.r + 2.8, wind); bossSound("boss_swing", e);
+        }
         return this.chase(e, dt, speed * 1.1, d);
       }
       case "melee_wind": {
