@@ -34,6 +34,7 @@ import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
 import { GRAPHICS, renderPixelRatio, ResolutionGovernor, nearestXZ } from "./graphics.js";
 import { emitClassCast, flightGlyph, updateFlightGlyph } from "./class-vfx.js";
+import { enemyFlightVisual, updateEnemyFlight, enemyImpactVisual, enemySlamVisual, enemySpellBurst } from "./enemy-vfx.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
@@ -2448,7 +2449,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           e.state = "idle";
-          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35, "crack"); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
+          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35, "crack"); enemySlamVisual(this.fx, e.pos, def.range); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
           sfx.mob(e.type, "slam", e.pos, "slam");
           if (dist2(e.pos, p.pos) < def.range + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.range, e.atk);
@@ -2555,7 +2556,7 @@ export class Game {
         e.liftY = (1 - arc ** 2.8) * 3.2; // quick up, a float at the top, quick down
         if (e.t <= 0) {
           e.liftY = 0;
-          this.fx.ring(e.pos, WARDEN_LEAP_R, 0xffa060, 0.5); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
+          this.fx.ring(e.pos, WARDEN_LEAP_R, 0xffa060, 0.5); enemySlamVisual(this.fx, e.pos, WARDEN_LEAP_R); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
           bossSound("slam", e, { vol: 1.2 });
           if (dist2(e.pos, p.pos) < WARDEN_LEAP_R + p.r) this.hurtPlayer(e.atk * 1.8, e);
           this.hurtAlliesNear(e.pos, WARDEN_LEAP_R, e.atk * 1.8);
@@ -2577,7 +2578,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           const R = boss ? 5 : 4;
-          this.fx.ring(e.pos, R, 0xffa060, 0.45, "crack"); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
+          this.fx.ring(e.pos, R, 0xffa060, 0.45, "crack"); enemySlamVisual(this.fx, e.pos, R); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
           bossSound("slam", e);
           if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
           this.hurtAlliesNear(e.pos, R, e.atk * 1.7);
@@ -3043,8 +3044,9 @@ export class Game {
     if (o.owner === "enemy" && !o.src) o.src = this.acting;
     // Spells are drawn as particles (magic.js); everything else is a plain glowing ball.
     const glyph = o.visualClass && flightGlyph(o.visualClass, o.visualId, o.color, o.size);
-    const mesh = glyph || (o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size));
-    if (glyph) this.scene.add(mesh);
+    const core = glyph || (o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size));
+    const mesh = o.owner === "enemy" ? enemyFlightVisual(core, o.color, o.size, o.dx, o.dz, o.el) : core;
+    if (glyph || o.owner === "enemy") this.scene.add(mesh);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     const y = o.y || 1.1;
     mesh.position.set(pos.x, y, pos.z);
@@ -3059,6 +3061,7 @@ export class Game {
       pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
       pr.mesh.position.set(pr.pos.x, pr.y || 1.1, pr.pos.z);
       if (pr.visualClass) updateFlightGlyph(pr.mesh, dt, pr.dx, pr.dz);
+      if (pr.owner === "enemy") updateEnemyFlight(pr.mesh, dt, pr.speed);
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
       if (done && pr.owner === "player" && !pr.ally) this.tryHitCrack(pr.pos, 0.6 + (pr.radius || 0));
       if (!done && pr.owner === "player") {
@@ -3077,6 +3080,7 @@ export class Game {
         else if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg, pr.src); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
       }
       if (done) {
+        if (pr.owner === "enemy" && pr.left > 0) enemyImpactVisual(this.fx, pr.pos, pr.color, pr.size);
         if (pr.radius && pr.owner === "player") {
           sfx.play(pr.sfx || (pr.el ? ELEMENTS[pr.el].boom : "explosion"), pr.pos);
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35);
@@ -3115,6 +3119,7 @@ export class Game {
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
       if (z.el) {
         this.fx.magic.blast(z.pos, z.radius, z.el, (z.ticks || 1) > 1 ? 0.45 : 1);
+        if (z.owner === "enemy") enemySpellBurst(this.fx, z.pos, z.radius, z.el);
         if (!z.sfx && !z.linger && !z.boomed) { z.boomed = true; sfx.play(ELEMENTS[z.el].boom, z.pos, { vol: 0.8 }); }
       }
       if (z.status?.crater) { this.fx.sparks(V(z.pos.x, z.pos.z), z.color, 18, 9); this.shake = Math.max(this.shake || 0, 0.28); }
