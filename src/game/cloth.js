@@ -9,6 +9,7 @@
 // fold but not stretch, drag against the air, and the legs, body and floor to rest on.
 // The graphics chip bends the mesh with the bones, so a character costs a few dozen points.
 import * as THREE from "three";
+import { advancePhysics, PHYSICS_STEP as STEP } from "./physics.js";
 
 // Sizes are shares of the character's height.
 //   top     where the cloth is pinned: a cape hangs from here down the back
@@ -357,7 +358,7 @@ export function rigCloth(gltf, key) {
 }
 
 // ---------- the simulation ----------
-const GRAVITY = 11, STEP = 1 / 60;
+const GRAVITY = 11;
 
 // Which way a grid point faces: y along the cloth, x across it. All in its anchor's own space.
 function frame(pts, j, rows, l, r, out) {
@@ -443,12 +444,12 @@ export class ClothSim {
   }
 
   update(dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return;
     const rp = this.av.root.position;
     if (this.still || rp.distanceToSquared(this.root) > 4) this.reset();
     this.root.copy(rp);
     this.goals();
-    this.t += dt; this.acc = Math.min(this.acc + dt, STEP * 3);
-    while (this.acc >= STEP) { this.acc -= STEP; this.step(STEP); }
+    this.acc = advancePhysics(this.acc, dt, (h) => { this.t += h; this.step(h); });
     this.pose();
   }
 
@@ -502,8 +503,20 @@ export class ClothSim {
       for (let j = 0; j < n; j++) {
         if (!(j % p.rows) || !S.bone[j]) continue;
         const i = j * 3, t = clamp(((x[i] - pa.x) * dx + (x[i + 1] - pa.y) * dy + (x[i + 2] - pa.z) * dz) / L, 0, 1);
-        const ex = x[i] - pa.x - dx * t, ey = x[i + 1] - pa.y - dy * t, ez = x[i + 2] - pa.z - dz * t, d = Math.hypot(ex, ey, ez), r = gap[j] * k;
-        if (d < r && d > 1e-5) { const f = r / d - 1; x[i] += ex * f; x[i + 1] += ey * f; x[i + 2] += ez * f; }
+        let ex = x[i] - pa.x - dx * t, ey = x[i + 1] - pa.y - dy * t, ez = x[i + 2] - pa.z - dz * t;
+        let d = Math.hypot(ex, ey, ez);
+        const r = gap[j] * k;
+        if (d >= r) continue;
+        if (d < 1e-5) {
+          // A point exactly on the capsule axis still needs a stable outward direction.
+          ex = -dz; ey = 0; ez = dx;
+          d = Math.hypot(ex, ez);
+          if (d < 1e-5) { ex = 1; ez = 0; d = 1; }
+          x[i] += ex * r / d; x[i + 1] += ey * r / d; x[i + 2] += ez * r / d;
+          continue;
+        }
+        const f = r / d - 1;
+        x[i] += ex * f; x[i + 1] += ey * f; x[i + 2] += ez * f;
       }
     }
   }

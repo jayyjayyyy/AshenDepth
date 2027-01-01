@@ -7,10 +7,17 @@ export function share(...things) { for (const t of things) if (t) SHARED.add(t);
 export function disposeObject(root) {
   if (!root) return;
   root.removeFromParent();
+  const geometries = new Set(), materials = new Set(), skeletons = new Set();
   root.traverse((n) => {
-    n.skeleton?.dispose(); // its bone texture; every animated model has its own
-    if (n.geometry && !SHARED.has(n.geometry)) n.geometry.dispose();
+    if (n.skeleton && !skeletons.has(n.skeleton)) {
+      skeletons.add(n.skeleton); n.skeleton.dispose();
+    }
+    if (n.geometry && !SHARED.has(n.geometry) && !geometries.has(n.geometry)) {
+      geometries.add(n.geometry); n.geometry.dispose();
+    }
     const mats = n.material ? (Array.isArray(n.material) ? n.material : [n.material]) : [];
-    for (const m of mats) if (!SHARED.has(m)) m.dispose();
+    for (const m of mats) if (m && !SHARED.has(m) && !materials.has(m)) {
+      materials.add(m); m.dispose();
+    }
   });
 }

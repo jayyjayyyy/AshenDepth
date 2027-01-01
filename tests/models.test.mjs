@@ -1,7 +1,34 @@
 // Startup must not pull every GLB; floor loads stay scoped to the hero and that floor.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { keysForFloor, keysForHero } from "../src/game/models.js";
+import { Avatar, keysForFloor, keysForHero } from "../src/game/models.js";
+import * as THREE from "three";
+
+// Tinting one avatar must preserve relief and leave other avatars' materials alone.
+const normal = new THREE.Texture(), original = new THREE.MeshStandardMaterial({ color: 0xabcdef, normalMap: normal });
+const basic = new THREE.MeshBasicMaterial({ color: 0xffffff }), geo = new THREE.BoxGeometry();
+const makeAvatar = () => {
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(geo, [original, basic]), new THREE.Mesh(geo, original));
+  const avatar = { root, key: "player_test", tint: "ash" };
+  Avatar.prototype.finishLook.call(avatar);
+  return avatar;
+};
+const first = makeAvatar(), second = makeAvatar();
+assert.equal(first.root.children[0].material[0], first.root.children[1].material);
+assert.notEqual(first.root.children[1].material, second.root.children[1].material);
+assert.equal(first.root.children[1].material.normalMap, normal);
+assert.equal(original.color.getHex(), 0xabcdef);
+assert.equal(first.materials.length, 1, "only emissive materials participate in flashes");
+
+// A new procedural attack replaces old timing and lands on the requested beat.
+const actor = { motion: { inertialize() {}, attack(args) { this.last = args; } }, lunge: {}, swingT: 1 };
+const timing = Avatar.prototype.attack.call(actor, "attack", 0.85, "attack", "hero");
+assert.equal(timing.strikeIn, 0.85);
+assert.ok(Math.abs(actor.swingDelay + actor.swingDuration * 0.4 - timing.strikeIn) < 1e-8);
+assert.equal(actor.motion.last.end, timing.dur);
+assert.equal(actor.swingT, 0);
+assert.equal(Avatar.prototype.attack.call(actor, "attack", NaN).strikeIn, 0.15);
 import { ABILITIES } from "../src/data/abilities.js";
 import { CLASSES } from "../src/data/classes.js";
 
