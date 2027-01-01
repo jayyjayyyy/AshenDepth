@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { secretDoorFace } from "../src/game/secret-door.js";
+import { codexEntries } from "../src/data/codex.js";
 import { MERCHANT_DEMON, merchantDemonLevel, merchantDemonRewards } from "../src/data/merchant-demon.js";
 // Load model definitions without a browser canvas.
 import "../src/game/models.js";
@@ -68,6 +69,8 @@ game.dropItem = (pos, rarity, item) => drops.push({ pos, item });
 game.merchantDemonDefeated(game.boss);
 assert.equal(game.bossLocked, false);
 assert.equal(game.boss, null);
+assert.equal(game.char.run.demonSlain, true, "he stays dead for the run");
+assert.ok(codexEntries().boss.some(b => b.id === spawned.id && b.lore && b.tip), "he has a Codex entry");
 assert.equal(drops.length, 2);
 assert.ok(drops.every(d => d.item.rarity === "mythic"));
 assert.notDeepEqual(drops[0].pos, drops[1].pos);

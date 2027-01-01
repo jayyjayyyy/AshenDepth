@@ -280,7 +280,13 @@ export class Level {
         const batches = createPropBatches(src, pillarSpots.map(([x, z]) => ({ x, z })), false, true);
         if (!batches.length) return;
         const none = new THREE.Matrix4().makeScale(0, 0, 0);
+        // The model's texture is almost black. Lift it to warm stone so the shafts match the walls and slabs.
+        const lit = new Map();
         for (const batch of batches) {
+          if (!lit.has(batch.material)) {
+            const m = batch.material.clone(); m.color.setRGB(3.4, 2.9, 2.5); lit.set(batch.material, m);
+          }
+          batch.material = lit.get(batch.material);
           batch.castShadow = true;
           batch.propSpotIndices.forEach((spot, index) => {
             (state.modelSlots[spot] ||= []).push({ batch, index });

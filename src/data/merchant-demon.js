@@ -2,7 +2,8 @@ import { makeMythic } from "./items.js";
 
 export const MERCHANT_DEMON = {
   name: "Mordecai, the Ash Demon", model: "imp",
-  hp: 850, atk: 21, def: 9, speed: 3.8, radius: 1.2, height: 4.1,
+  // Scaled five levels above you, so these sit below the other bosses' numbers. He is still the hardest early fight.
+  hp: 560, atk: 15, def: 9, speed: 3.8, radius: 1.2, height: 4.1,
   color: 0xff5830, xp: 300, gold: [400, 500],
   patterns: ["melee", "volley", "melee", "nova", "volley"],
 };

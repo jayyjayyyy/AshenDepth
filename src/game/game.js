@@ -352,12 +352,16 @@ export class Game {
       p.pos.copy(this.level.tileCenter(s.spawn.x, s.spawn.y));
       this.level.addBonfire(this.level.tileCenter(s.bonfire.x, s.bonfire.y));
       this.level.addTeleporter(this.level.tileCenter(s.teleporter.x, s.teleporter.y), true);
-      const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
-      const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
-      const stock = traderStock(this.rng, n, this.char.classId);
-      for (const it of stock) it.price = Math.round(it.price * this.asc.tradePrice);
-      this.trader = { pos: tpos, avatar: av, stock, kind: "trader", r: 0.75 };
-      this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
+      // Once the floor 5 merchant is slain as the demon he stays dead for this run, so he can't be farmed for mythics.
+      const slain = n === 5 && this.char.run?.demonSlain;
+      if (!slain) {
+        const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
+        const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
+        const stock = traderStock(this.rng, n, this.char.classId);
+        for (const it of stock) it.price = Math.round(it.price * this.asc.tradePrice);
+        this.trader = { pos: tpos, avatar: av, stock, kind: "trader", r: 0.75 };
+      }
+      this.ui.banner(`Floor ${n} · Rest Area`, slain ? "Rest at the bonfire to save. The merchant is gone." : "Rest at the bonfire to save. The trader buys and sells.");
     } else {
       p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
       this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
@@ -1175,6 +1179,7 @@ export class Game {
     this.bossDead = true; this.bossLocked = false; this.boss = null;
     this.slowMo = 0.9; sfx.play("victory"); this.track("bosses");
     this.char.bossKills = (this.char.bossKills || 0) + 1;
+    (this.char.run ||= newRunStats()).demonSlain = true;
     if (!this.bossHitTaken) this.track("flawlessBoss");
     this.ui.setBoss(null); music.setMood("calm");
     const spots = [];
