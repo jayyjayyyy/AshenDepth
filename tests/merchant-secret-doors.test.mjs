@@ -30,17 +30,32 @@ globalThis.window = { addEventListener() {} };
 globalThis.document = { addEventListener() {} };
 const { Game } = await import("../src/game/game.js");
 const game = Object.create(Game.prototype);
-let disposed = 0, spawned = null, drops = [];
+let disposed = 0, spawned = null, drops = [], warnings = 0;
 const merchant = { kind: "trader", r: 0.75, pos: new THREE.Vector3(2, 0, 2), avatar: { dispose() { disposed++; } } };
 Object.assign(game, {
   floor: 5, char: { level: 4 }, trader: merchant, enemies: [],
   level: { fits: () => true, isWall: () => false },
   fx: { ring() {}, sparks() {} },
-  ui: { setBoss() {}, banner() {} },
+  ui: { setBoss() {}, banner() {}, toast() { warnings++; } },
+  time: 0, attackNo: 0,
   spawnBossLike(kind, id, pos, opts) { spawned = { kind, id, pos, opts }; return { name: opts.def.name, pos }; },
 });
 assert.deepEqual([...game.playerTargets()], [merchant]);
-game.hitEnemy(merchant, 1);
+const attack = (hits = 1) => { game.attackNo++; for (let i = 0; i < hits; i++) game.hitEnemy(merchant, 1); };
+// One attack is one hit, even with five arrows, and he warns you first.
+attack(5);
+assert.equal(merchant.pokes, 1);
+attack();
+assert.equal(warnings, 2);
+assert.equal(disposed, 0);
+// Leave him alone for a while and he forgets.
+game.time = 7;
+attack();
+assert.equal(merchant.pokes, 1);
+attack();
+assert.equal(disposed, 0);
+attack();
+assert.equal(warnings, 4);
 assert.equal(disposed, 1);
 assert.equal(spawned.opts.scaleFloor, 9);
 assert.equal(spawned.opts.def, MERCHANT_DEMON);

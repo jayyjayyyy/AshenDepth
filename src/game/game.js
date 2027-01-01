@@ -1112,17 +1112,31 @@ export class Game {
     }
   }
 
+  // Two warnings, then true on the third hit. He forgets after six quiet seconds.
+  provokeTrader(t) {
+    if (this.time - (t.pokeT ?? -99) > 6) t.pokes = 0;
+    t.pokeT = this.time;
+    t.pokes = (t.pokes || 0) + 1;
+    t.avatar.flash?.(0xffffff, 0.1);
+    if (t.pokes >= 3) return true;
+    this.ui.toast(`Trader: "${POKE_LINES[t.pokes - 1]}"`, "#ffd84a");
+    return false;
+  }
+
+  // On floor 5 an attack has to land on him. One attack counts once, however many arrows or waves it has.
+  hitMerchant(t) {
+    if (t !== this.trader || this.floor !== 5 || this.bossLocked || t.hitBy === this.attackNo) return;
+    t.hitBy = this.attackNo;
+    if (this.provokeTrader(t)) this.transformMerchant();
+  }
+
   // Other rest floors retain the original three-hit encounter.
   pokeTrader() {
     const t = this.trader, p = this.player;
     if (!t || this.bossLocked || this.floor === 5) return;
     const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz);
     if (d > 3.5 || (dx * p.face.x + dz * p.face.z) / (d || 1) < 0.5) return;
-    if (this.time - (t.pokeT ?? -99) > 6) t.pokes = 0;
-    t.pokeT = this.time;
-    t.pokes = (t.pokes || 0) + 1;
-    t.avatar.flash?.(0xffffff, 0.1);
-    if (t.pokes < 3) { this.ui.toast(`Trader: "${POKE_LINES[t.pokes - 1]}"`, "#ffd84a"); return; }
+    if (!this.provokeTrader(t)) return;
     const pos = t.pos.clone();
     t.avatar.dispose(); this.trader = null;
     const e = this.spawnBossLike("boss", "hoarder", pos);
@@ -1320,6 +1334,7 @@ export class Game {
       return false;
     }
     const pow = abilityPower(ch, id);
+    this.attackNo = (this.attackNo || 0) + 1;
     ch.mp -= cost;
     p.cds[id] = a.cd * pow.cdMul * this.stats.mods.cdMul * (basic ? 1 : 1 - (this.stats.cdr || 0) / 100);
     // Talent: Echo. Sometimes an ability refunds its MP and comes back twice as fast.
@@ -1816,7 +1831,7 @@ export class Game {
 
   // ================= damage =================
   hitEnemy(e, base, o = {}) {
-    if (e.kind === "trader") { if (e === this.trader) this.transformMerchant(); return; }
+    if (e.kind === "trader") { this.hitMerchant(e); return; }
     if (e.dying) return;
     const st = this.stats;
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
