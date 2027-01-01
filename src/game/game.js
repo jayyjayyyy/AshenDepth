@@ -33,6 +33,7 @@ import { ELEMENTS, SPELLS, castPoint } from "./magic.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
 import { GRAPHICS, renderPixelRatio, ResolutionGovernor, nearestXZ } from "./graphics.js";
+import { emitClassCast, flightGlyph, updateFlightGlyph } from "./class-vfx.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
@@ -1282,6 +1283,7 @@ export class Game {
     if (!this.isMoving()) p.face = dir;
     p.avatar.aim = tgt ? { pos: tgt.pos, r: tgt.r, h: tgt.def?.height } : null; // the swing reaches for this enemy
     const swing = p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id, "hero") || { strikeIn: basic ? 0.2 : 0.32, dur: 0.5, big: !basic };
+    emitClassCast(this.fx, { classId: ch.classId, abilityId: id, origin: p.pos, direction: dir, wind: swing.strikeIn, big: !basic });
     p.aimT = swing.dur;
     // Don't start the next basic until this swing has landed, or the wind-up never shows.
     if (basic) p.cds[id] = Math.max(p.cds[id], swing.strikeIn + 0.14);
@@ -1380,7 +1382,7 @@ export class Game {
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
             this.later(wind, () => {
               if (p.dead) return;
-              this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
+              this.spawnProjectile({ owner: "player", visualClass: this.char.classId, visualId: id, pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
             });
           }
           break;
@@ -3040,7 +3042,9 @@ export class Game {
   spawnProjectile(o) {
     if (o.owner === "enemy" && !o.src) o.src = this.acting;
     // Spells are drawn as particles (magic.js); everything else is a plain glowing ball.
-    const mesh = o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size);
+    const glyph = o.visualClass && flightGlyph(o.visualClass, o.visualId, o.color, o.size);
+    const mesh = glyph || (o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size));
+    if (glyph) this.scene.add(mesh);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     const y = o.y || 1.1;
     mesh.position.set(pos.x, y, pos.z);
@@ -3054,6 +3058,7 @@ export class Game {
       const step = pr.speed * dt;
       pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
       pr.mesh.position.set(pr.pos.x, pr.y || 1.1, pr.pos.z);
+      if (pr.visualClass) updateFlightGlyph(pr.mesh, dt, pr.dx, pr.dz);
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
       if (done && pr.owner === "player" && !pr.ally) this.tryHitCrack(pr.pos, 0.6 + (pr.radius || 0));
       if (!done && pr.owner === "player") {

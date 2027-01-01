@@ -17,7 +17,7 @@ import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.j
 import { DIFFICULTIES, DIFFICULTY_ORDER, difficulty } from "../data/difficulty.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext, normalizeCharacter } from "../game/progression.js";
 import { loadSave, loadFloorSave, saveLostEmbers, clearSave, exportBackup, readBackup, importBackup } from "../game/save.js";
-import { ensureModels, keysForHero } from "../game/models.js";
+import { heroPreload } from "../game/hero-preload.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
 import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, SOUL_BOONS, MAX_BOON_STACKS, TRIUMPH_STACKS, boonText, absorbSoul, activeTriumph, breakdownSouls, breakDown, bindLostSouls, LOST_PER_SOUL, dailyKey, dailyBest, dailyScore, recordDaily } from "../game/runmods.js";
@@ -161,6 +161,7 @@ export class Menus {
 
   // Hero select: pick from a dropdown, then see that one hero's model, stats and abilities.
   openClassSelect(selected = this.lastHero || "samurai", daily = this.dailyPick || false) {
+    if (!heroPreload.ready && !this.heroFallback) { this.openHeroLoading(selected, daily); return; }
     this.lastHero = selected; this.dailyPick = daily;
     const c = CLASSES[selected];
     // Bars run from the lowest to the highest value among all heroes, so the differences are easy to see.
@@ -219,7 +220,31 @@ export class Menus {
     this.root.querySelector("#asc-pick")?.addEventListener("change", (e) => { this.ascPick = +e.target.value; this.openClassSelect(selected, daily); });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
-    ensureModels(keysForHero(selected)).catch(() => {});
+  }
+
+  // Keep the selection screen behind the shared preload, with a safe offline fallback.
+  openHeroLoading(selected, daily) {
+    const token = this.heroLoadToken = Symbol();
+    this.render(`<div class="panel" style="max-width:440px"><div class="panel-head"><h2>Loading heroes</h2><div class="spacer"></div>
+      <button class="x" data-act="back" aria-label="Back">${BACK}</button></div><div class="panel-body">
+      <p class="empty-note" role="status" id="hero-load-status">Preparing character models…</p>
+      <div class="load-bar"><i id="hero-load-fill"></i></div><div id="hero-load-actions"></div></div></div>`, "dim", true, "hero-loading");
+    this.on("[data-act=back]", () => this.openTitle());
+    const current = () => this.heroLoadToken === token && this.screenKey === "hero-loading";
+    const update = (done, total) => {
+      if (!current()) return;
+      this.root.querySelector("#hero-load-status").textContent = `Preparing character models · ${done}/${total}`;
+      this.root.querySelector("#hero-load-fill").style.width = `${total ? done / total * 100 : 100}%`;
+    };
+    heroPreload.start(update).then(({ missing }) => {
+      if (!current()) return;
+      if (!missing.length) { this.openClassSelect(selected, daily); return; }
+      this.root.querySelector("#hero-load-status").textContent = "Some models could not be loaded.";
+      this.root.querySelector("#hero-load-actions").innerHTML = `<div class="potion-row"><button class="btn small" data-act="retry">Retry</button>
+        <button class="btn small" data-act="fallback">Continue with available models</button></div>`;
+      this.on("[data-act=retry]", () => this.openHeroLoading(selected, daily));
+      this.on("[data-act=fallback]", () => { this.heroFallback = true; this.openClassSelect(selected, daily); });
+    });
   }
 
   // A new run deletes the saved one, so ask first when there is one.

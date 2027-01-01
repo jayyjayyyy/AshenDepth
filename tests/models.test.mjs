@@ -1,4 +1,4 @@
-// Startup must not pull every GLB; floor loads stay scoped to the hero and that floor.
+// Startup preloads heroes, while floor loads stay scoped to the selected floor.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { Avatar, keysForFloor, keysForHero } from "../src/game/models.js";
@@ -59,9 +59,9 @@ assert.ok(floor4.includes("stalker"));
 
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const models = readFileSync(new URL("../src/game/models.js", import.meta.url), "utf8");
-assert.match(models, /Startup only needs the manifest/);
+assert.match(models, /floor loads are scoped by the caller/);
 assert.doesNotMatch(models, /for \(const \[key, file\] of Object\.entries\(manifest\.models/);
-assert.match(main, /keysForHero/);
+assert.match(main, /heroPreload\.start/);
 
 // Every ability, weapon type and potion has its picture; every piece of scenery the code asks for exists.
 const has = (f) => existsSync(new URL(`../public/${f}`, import.meta.url));

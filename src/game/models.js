@@ -23,6 +23,7 @@ const pending = {};
 const failed = {};
 let heldByKey = {};
 let manifest = null;
+let manifestAvailable = false;
 let loader = null;
 let manifestJob = null;
 
@@ -34,16 +35,22 @@ async function loadGlb(loaderRef, url) {
 }
 
 export async function loadManifest() {
-  if (manifest) return manifest;
+  if (manifestAvailable) return manifest;
   if (manifestJob) return manifestJob;
   manifestJob = (async () => {
-    try { manifest = await (await fetch("models/manifest.json")).json(); }
+    try {
+      const response = await fetch("models/manifest.json");
+      if (response.ok === false) throw new Error("Model manifest unavailable");
+      const data = await response.json();
+      if (!data?.models) throw new Error("Model manifest unavailable");
+      manifest = data; manifestAvailable = true;
+    }
     catch { manifest = { models: {}, weapons: {}, held: {} }; }
     heldByKey = manifest.held || {};
     loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // builds ship compressed models (tools/compress-models.mjs)
     return manifest;
   })();
-  return manifestJob;
+  try { return await manifestJob; } finally { manifestJob = null; }
 }
 
 function loadOne(kind, key, file) {
@@ -88,6 +95,11 @@ export function keysForHero(classId) {
   return classId ? [`player_${classId}`] : [];
 }
 
+// A missing manifest entry deliberately uses the built-in model.
+export function modelReady(key) {
+  return manifestAvailable && (!manifest.models?.[key] || !!glbCache[key]);
+}
+
 // Selected hero plus the enemies, boss and trader that can appear on this floor, and the summons
 // the hero's gear calls. Anything else (this floor's miniboss, a summon found later) loads itself when it appears.
 export function keysForFloor(floor, classId, equipment = {}) {
@@ -119,7 +131,7 @@ function heldReady(key) {
   return true;
 }
 
-// Startup only needs the manifest. Heroes and floor enemies load on demand.
+// Load the manifest separately; hero preloading and floor loads are scoped by the caller.
 export async function loadModels(onProgress = () => {}) {
   onProgress(0, 1);
   await loadManifest();

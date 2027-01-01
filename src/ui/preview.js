@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { Avatar, ensureModels, keysForHero } from "../game/models.js";
 import { textures } from "../game/textures.js";
+import { CLASSES } from "../data/classes.js";
+import { emitClassCast } from "../game/class-vfx.js";
+import { disposeObject } from "../game/dispose.js";
 
 // Small turning 3D view of one hero, used on the hero select screen.
 // One renderer is reused for the whole session (phones only allow a few WebGL contexts).
@@ -21,6 +24,10 @@ export class HeroPreview {
     disc.position.y = -0.06; this.scene.add(disc);
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
     this.spin = 0.4; this.drag = null;
+    this.effects = [];
+    this.castFx = { magic: { scale: 1 }, add: (mesh, life, update) => {
+      this.scene.add(mesh); this.effects.push({ mesh, life, max: life, update });
+    } };
     this.canvas.addEventListener("pointerdown", (e) => { this.drag = e.clientX; this.canvas.setPointerCapture(e.pointerId); });
     this.canvas.addEventListener("pointermove", (e) => { if (this.drag !== null) { this.spin += (e.clientX - this.drag) * 0.012; this.drag = e.clientX; this.lastDrag = performance.now(); } });
     const up = () => { this.drag = null; };
@@ -31,6 +38,7 @@ export class HeroPreview {
   show(host, classId) {
     host.appendChild(this.canvas);
     if (this.classId !== classId) {
+      this.clearEffects();
       this.avatar?.dispose();
       this.avatar = new Avatar(`player_${classId}`, 1.85);
       this.scene.add(this.avatar.root);
@@ -45,7 +53,7 @@ export class HeroPreview {
   }
 
   loop() {
-    if (!this.canvas.isConnected) { this.running = false; return; } // screen closed
+    if (!this.canvas.isConnected) { this.running = false; this.clearEffects(); return; } // screen closed
     const now = performance.now();
     // The slowly rotating selection view needs fewer frames. Dragging stays responsive.
     if (this.lastDraw && now - this.lastDraw < (this.drag === null ? 32 : 15)) {
@@ -64,9 +72,22 @@ export class HeroPreview {
     }
     if (this.drag === null && performance.now() - (this.lastDrag || 0) > 1500) this.spin += dt * 0.5;
     this.avatar.root.rotation.y = this.spin;
-    if ((this.attackT -= dt) <= 0) { this.avatar.attack("attack", 0.35); this.attackT = 3; }
+    if ((this.attackT -= dt) <= 0) {
+      const swing = this.avatar.attack("attack", 0.35);
+      emitClassCast(this.castFx, { classId: this.classId, abilityId: CLASSES[this.classId].basic,
+        origin: this.avatar.root.position, direction: { x: Math.sin(this.spin), z: Math.cos(this.spin) }, wind: swing?.strikeIn });
+      this.attackT = 3;
+    }
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const e = this.effects[i]; e.life -= dt;
+      if (e.life <= 0) { disposeObject(e.mesh); this.effects.splice(i, 1); }
+      else e.update(e, e.life / e.max);
+    }
     this.avatar.update(dt, false);
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame(() => this.loop());
   }
+
+  clearEffects() { for (const e of this.effects) disposeObject(e.mesh); this.effects = []; }
 }
+
