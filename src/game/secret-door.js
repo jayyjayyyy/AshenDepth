@@ -2,13 +2,13 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // All detail is baked into three meshes. The face points toward local +Z.
-export function secretDoorFace({ width, height = 3.2, color = 0xb070ff, kind = "vault", wall = null }) {
+export function secretDoorFace({ width, height = 3.2, color = 0xb070ff, kind = "vault", wall = null, glow = 1 }) {
   const group = new THREE.Group();
   const pieces = [[], [], []];
   const materials = [
     new THREE.MeshStandardMaterial({ color: 0xc9bcb0, map: wall?.map || null, normalMap: wall?.normalMap || null, roughness: 0.92 }),
     new THREE.MeshStandardMaterial({ color: 0x29252b, roughness: 0.97 }),
-    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: kind === "crack" ? 0.32 : 0.7, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: kind === "crack" ? 0.32 * glow : 0.7, roughness: 0.55 }),
   ];
   function add(geometry, bucket, x, y, z, angle = 0) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -55,7 +55,7 @@ export function secretDoorFace({ width, height = 3.2, color = 0xb070ff, kind = "
       const ax = a[0] * width, ay = a[1] * height, bx = b[0] * width, by = b[1] * height;
       const w = 0.055 * (1 - (i - 1) / path.length), end = i === path.length - 1 ? 0.002 : w * 0.8;
       fissure(1, ax, ay, bx, by, w, end, 0.028);
-      if (i < path.length - 1) fissure(2, ax, ay, bx, by, w * 0.25, end * 0.18, 0.035);
+      if (i < path.length - 1) fissure(2, ax, ay, bx, by, w * 0.25 * Math.sqrt(glow), end * 0.18 * Math.sqrt(glow), 0.035);
     }
   } else {
     const edge = Math.min(0.28, width * 0.08);

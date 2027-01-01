@@ -109,6 +109,7 @@ export class GamepadInput {
 
   // ---------------- menus ----------------
   items() {
+    // Anything that adds or removes buttons without a full redraw must raise menus.revision.
     const key = `${this.menus.revision}|${this.layoutVersion}`;
     if (this.itemKey === key) return this.cachedItems;
     this.itemKey = key;

@@ -65,6 +65,23 @@ assert.equal(game.boss.merchantDemon, true);
 assert.equal(game.bossLocked, true);
 game.hitEnemy(merchant, 1);
 assert.equal(disposed, 1);
+// A lingering attack stays one hit, whatever else the player does while it lands.
+{
+  const t = { kind: "trader" }, g = Object.assign(Object.create(Game.prototype), { floor: 5, trader: t, time: 0, attackNo: 1, timers: [], provoked: 0, provokeTrader() { this.provoked++; } });
+  let landed = 0;
+  g.applyEffects = () => { g.later(1, () => { landed++; g.hitEnemy(t, 1); }); g.later(1, () => { landed++; g.hitEnemy(t, 1); }); };
+  g.runEffects([]);
+  const first = g.timers.splice(0);
+  first[0].fn();
+  g.attackNo = 2;
+  first[1].fn();
+  assert.equal(landed, 2);
+  g.hitEnemy(t, 1, { cast: 1 });
+  assert.equal(g.provoked, 1);
+  g.hitEnemy(t, 1, { cast: 2 });
+  assert.equal(g.provoked, 2);
+  assert.equal(g.castNo, undefined);
+}
 // He warns longer than other bosses before his claws: pose, danger circle and hit all share the same time.
 for (const merchantDemon of [true, false]) {
   const times = [], e = { kind: "boss", merchantDemon, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 1, speed: 1, pos: new THREE.Vector3(), state: "melee_chase", t: 1 };

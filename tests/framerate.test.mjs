@@ -64,4 +64,28 @@ game.setQuality("ultra");
 assert.deepEqual(saved, [["ashen-depths-gfx", "ultra"]]);
 game.setQuality("invalid");
 assert.equal(game.quality, "ultra");
+
+// A setting the player picks is left alone; only the resolution drops.
+for (let i = 0; i < 4000; i++) Game.prototype.watchFrameRate.call(game, 0.05);
+assert.equal(game.quality, "ultra");
+assert.equal(game.governor.scale, 0.7);
+
+// A device held at 30 fps (power saving) gets its full picture back, and keeps it.
+const run = (g, fps, seconds, jitter = 0) => {
+  const out = [];
+  for (let i = 0; i < fps * seconds; i++) { const c = g.sample((1 + (i % 2 ? jitter : -jitter)) / fps); if (c) out.push(c); }
+  return out;
+};
+const capped = new ResolutionGovernor();
+assert.deepEqual(run(capped, 30, 180), [{ scale: 0.85 }, { scale: 0.7 }, { scale: 1 }]);
+// Really struggling after that still lowers it, and normal speed lifts the limit.
+assert.deepEqual(run(capped, 20, 7), [{ scale: 0.85 }]);
+run(capped, 60, 60);
+assert.equal(capped.cap, 0);
+assert.equal(capped.scale, 1);
+// An uneven 30 fps, or 30 fps only reached by lowering the picture, is a slow device and not a limit.
+assert.ok(run(new ResolutionGovernor(), 30, 30, 0.4).some((c) => c.lowerQuality));
+const slow = new ResolutionGovernor();
+run(slow, 20, 7);
+assert.ok(run(slow, 30, 30).some((c) => c.lowerQuality));
 console.log("framerate tests passed");

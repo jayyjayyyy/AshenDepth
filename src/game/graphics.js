@@ -28,23 +28,32 @@ export function nearestXZ(items, point, limit) {
 
 // Measure over time rather than a fixed number of frames. Ignore background-tab gaps.
 export class ResolutionGovernor {
-  constructor() { this.reset(); }
+  constructor() { this.cap = 0; this.full = 0; this.reset(); }
   reset() { this.scale = 1; this.clearSamples(); }
-  clearSamples() { this.elapsed = 0; this.frames = 0; this.slow = 0; this.fast = 0; }
+  clearSamples() { this.elapsed = 0; this.frames = 0; this.slow = 0; this.fast = 0; this.times = []; }
   sample(dt) {
     if (!Number.isFinite(dt) || dt <= 0 || dt > 1) { this.clearSamples(); return null; }
     this.elapsed += Math.min(dt, 0.25);
-    this.frames++;
+    this.frames++; this.times.push(dt);
     if (this.elapsed < 3) return null;
     const average = this.elapsed / this.frames;
-    this.elapsed = 0; this.frames = 0;
-    this.slow = average > 1 / 42 ? this.slow + 1 : 0;
-    this.fast = average < 1 / 57 ? this.fast + 1 : 0;
+    const steady = this.times.filter((t) => Math.abs(t - average) < average * 0.15).length / this.times.length > 0.8;
+    this.elapsed = 0; this.frames = 0; this.times = [];
+    if (average < 1 / 50) this.cap = 0; // the limit is gone (power saving turned off)
+    this.slow = average > (this.cap ? this.cap * 1.2 : 1 / 42) ? this.slow + 1 : 0;
+    this.fast = average < (this.cap ? this.cap * 1.06 : 1 / 57) ? this.fast + 1 : 0;
     if (this.slow >= 2) {
       this.slow = 0;
       if (this.scale > 0.71) {
+        if (this.scale === 1) this.full = average;
         this.scale = this.scale > 0.86 ? 0.85 : 0.7;
         return { scale: this.scale };
+      }
+      // Half the pixels and no faster, at an even pace: the device is holding the frame rate down
+      // (power saving), so a worse picture buys nothing. Put it back and accept that rate.
+      if (steady && average < 1 / 28 && average > this.full * 0.92) {
+        this.cap = average; this.scale = 1;
+        return { scale: 1 };
       }
       return { lowerQuality: true };
     }

@@ -9,6 +9,7 @@ export function disposeObject(root) {
   root.removeFromParent();
   const geometries = new Set(), materials = new Set(), skeletons = new Set();
   root.traverse((n) => {
+    if (n.isInstancedMesh) n.dispose(); // its own per-copy buffers, even when the shape is shared
     if (n.skeleton && !skeletons.has(n.skeleton)) {
       skeletons.add(n.skeleton); n.skeleton.dispose();
     }

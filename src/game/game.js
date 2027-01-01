@@ -145,6 +145,7 @@ export class Game {
     this.composer.addPass(out);
     this.motes = motes(); this.scene.add(this.motes);
     this.quality = loadQuality();
+    this.qualityChosen = savedQuality() !== null; // picked in the menu, now or last time
     this.governor = new ResolutionGovernor();
     this.applyQuality();
 
@@ -213,6 +214,7 @@ export class Game {
     this.quality = q;
     this.governor?.reset();
     if (persist) {
+      this.qualityChosen = true;
       try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
     }
     this.applyQuality();
@@ -601,12 +603,12 @@ export class Game {
   queueAbility(id) { if (!this.useAbility(id)) { const left = this.player?.cds[id] || 0; if (left > 0 && left < 0.35) { this.abilityBuffer = { id, t: 0.35 }; return true; } return false; } return true; }
 
   // Reduce render resolution first. Only change the quality tier after sustained pressure.
-  // Automatic changes leave the player's saved preference intact.
+  // A tier the player picked in the menu is never changed; only the resolution moves.
   watchFrameRate(dt) {
     if (this.paused || !this.level || this.time < 6) { this.governor.clearSamples(); return; }
     const change = this.governor.sample(dt);
     if (change?.scale) this.resize();
-    if (change?.lowerQuality && this.quality !== "low") {
+    if (change?.lowerQuality && !this.qualityChosen && this.quality !== "low") {
       const down = this.quality === "ultra" ? "high" : "low";
       this.setQuality(down, { persist: false });
       this.ui.toast?.(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Settings)`);
@@ -1128,9 +1130,10 @@ export class Game {
   }
 
   // On floor 5 an attack has to land on him. One attack counts once, however many arrows or waves it has.
-  hitMerchant(t) {
-    if (t !== this.trader || this.floor !== 5 || this.bossLocked || t.hitBy === this.attackNo) return;
-    t.hitBy = this.attackNo;
+  // `cast` is the number of the attack that landed, which may be older than the newest one.
+  hitMerchant(t, cast = this.attackNo) {
+    if (t !== this.trader || this.floor !== 5 || this.bossLocked || t.hitBy?.has(cast)) return;
+    (t.hitBy ||= new Set()).add(cast);
     if (this.provokeTrader(t)) this.transformMerchant();
   }
 
@@ -1399,7 +1402,14 @@ export class Game {
     return true;
   }
 
-  runEffects(effects, dir, tgt, dmgMul, id, wind = 0, big = false) {
+  // Everything an attack sets off, now or later, carries that attack's number (castNo).
+  runEffects(...args) {
+    const outer = this.castNo;
+    this.castNo = outer ?? this.attackNo;
+    try { this.applyEffects(...args); } finally { this.castNo = outer; }
+  }
+
+  applyEffects(effects, dir, tgt, dmgMul, id, wind = 0, big = false) {
     const p = this.player;
     const atk = () => this.stats.atk * dmgMul;
     // One sound per use (melee plays it on every swing of a multi-hit attack).
@@ -1567,7 +1577,7 @@ export class Game {
           break;
         case "trap": {
           const pos = p.pos.clone().add(V(dir.x * 1.6, dir.z * 1.6));
-          this.traps.push({ pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false, sfx: impact });
+          this.traps.push({ cast: this.castNo, pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false, sfx: impact });
           this.traps.at(-1).mesh.position.copy(pos);
           break;
         }
@@ -1584,7 +1594,15 @@ export class Game {
 
   isMoving() { return Math.hypot(this.input.x, this.input.z) > 0.12; }
 
-  later(t, fn) { if (t <= 0) fn(); else this.timers.push({ t, fn }); }
+  later(t, fn) {
+    if (t <= 0) { fn(); return; }
+    const cast = this.castNo;
+    this.timers.push({ t, fn: cast === undefined ? fn : () => {
+      const outer = this.castNo;
+      this.castNo = cast;
+      try { fn(); } finally { this.castNo = outer; }
+    } });
+  }
 
   spawnAlly(kind, duration, power = 1) {
     const p = this.player;
@@ -1708,6 +1726,7 @@ export class Game {
       this.fx.ring(p.pos, 9, 0xff6ad5, 0.6);
       this.ui.floater(p.pos, n ? "Joker! They fight each other" : "Joker! (no one nearby)", "info");
     } else if (card === "ace") {
+      this.attackNo = (this.attackNo || 0) + 1;
       this.runEffects([{ type: "proj", speed: 19, mult: 1.2, count: 12, spread: 330, range: 11, size: 0.3, pierce: true, color: 0xffe14a }], { x: p.face.x, z: p.face.z }, null, 1);
       this.ui.floater(p.pos, "Ace of Blades!", "info");
     } else if (card === "mirror") {
@@ -1848,7 +1867,7 @@ export class Game {
 
   // ================= damage =================
   hitEnemy(e, base, o = {}) {
-    if (e.kind === "trader") { this.hitMerchant(e); return; }
+    if (e.kind === "trader") { this.hitMerchant(e, o.cast ?? this.castNo); return; }
     if (e.dying) return;
     const st = this.stats;
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
@@ -3165,7 +3184,7 @@ export class Game {
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     const y = o.y || 1.1;
     mesh.position.set(pos.x, y, pos.z);
-    this.projectiles.push({ ...o, pos, y, mesh, start: pos.clone(), at: pos.clone(), left: o.range, hit: new Set() });
+    this.projectiles.push({ cast: this.castNo, ...o, pos, y, mesh, start: pos.clone(), at: pos.clone(), left: o.range, hit: new Set() });
   }
 
   updateProjectiles(dt) {
@@ -3185,7 +3204,7 @@ export class Game {
           if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
             pr.hit.add(e);
             if (pr.radius) { done = true; break; }
-            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally, ally: pr.ally, dx: pr.dx, dz: pr.dz });
+            this.hitEnemy(e, pr.dmg, { ...pr.status, cast: pr.cast, from: pr.pos, proj: !pr.ally, ally: pr.ally, dx: pr.dx, dz: pr.dz });
             if (!pr.pierce) { done = true; break; }
           }
         }
@@ -3202,7 +3221,7 @@ export class Game {
           if (pr.el) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.7); this.fx.magic.blast(pr.pos, pr.radius, pr.el); }
           else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
           if (pr.status?.juice && !pr.el) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
-          for (const e of pr.ally ? this.enemies : this.playerTargets()) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true, boomed: true });
+          for (const e of pr.ally ? this.enemies : this.playerTargets()) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, cast: pr.cast, from: pr.pos, proj: true, boomed: true });
         } else if (pr.el) {
           // Fizzles against a wall, or lands on you.
           if (!pr.hit.size) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.6); if (pr.left > 0) sfx.play(ELEMENTS[pr.el].boom, pr.pos, { vol: 0.4, gap: 0.09 }); }
@@ -3223,7 +3242,7 @@ export class Game {
       this.later(z.delay || 0, () => { if (this.level) this.fx.scorch(z.pos, z.radius, z.color, dur); });
     }
     if (z.owner === "enemy" && !z.src) z.src = this.acting;
-    this.zones.push({ ...z, t: z.delay, left: z.ticks });
+    this.zones.push({ cast: this.castNo, ...z, t: z.delay, left: z.ticks });
   }
 
   updateZones(dt) {
@@ -3241,7 +3260,7 @@ export class Game {
       if (z.sfx) sfx.play(z.sfx, z.pos);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
       if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg, z.src); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
-      else { this.tryHitCrack(z.pos, z.radius); for (const e of z.owner === "player" ? this.playerTargets() : this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos, boomed: true }); }
+      else { this.tryHitCrack(z.pos, z.radius); for (const e of z.owner === "player" ? this.playerTargets() : this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, cast: z.cast, from: z.pos, boomed: true }); }
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
     }
@@ -3258,7 +3277,7 @@ export class Game {
         sfx.play(t.sfx || "snare", t.pos);
         this.fx.ring(t.pos, t.radius, t.status.root ? 0xc8a050 : 0xff4ad0, 0.4);
         this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
-        for (const e of [...this.playerTargets()]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos }); if (this.char.classId === "ranger" && e.kind !== "trader") this.markEnemy(e); }
+        for (const e of [...this.playerTargets()]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, cast: t.cast, from: t.pos }); if (this.char.classId === "ranger" && e.kind !== "trader") this.markEnemy(e); }
       }
       if (fire || t.life <= 0) { disposeObject(t.mesh); this.traps.splice(i, 1); }
     }
@@ -3300,12 +3319,13 @@ function mobSwing(e, what, fallback) {
   sfx.variation(clip.type, e.pos, { rate: clip.rate, gap: 0.09, fallback: fb });
 }
 
-function loadQuality() {
+function savedQuality() {
   try {
     const saved = localStorage.getItem("ashen-depths-gfx");
-    return Object.hasOwn(GRAPHICS, saved) ? saved : "high";
-  } catch { return "high"; }
+    return Object.hasOwn(GRAPHICS, saved) ? saved : null;
+  } catch { return null; }
 }
+function loadQuality() { return savedQuality() || "high"; }
 
 function lerpAngle(a, b, t) {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;

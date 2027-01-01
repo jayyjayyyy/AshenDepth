@@ -244,6 +244,7 @@ export class Menus {
         <button class="btn small" data-act="fallback">Continue with available models</button></div>`;
       this.on("[data-act=retry]", () => this.openHeroLoading(selected, daily));
       this.on("[data-act=fallback]", () => { this.heroFallback = true; this.openClassSelect(selected, daily); });
+      this.revision++; // new buttons: a controller has to find them
     });
   }
 

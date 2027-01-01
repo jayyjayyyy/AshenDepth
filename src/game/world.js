@@ -406,6 +406,11 @@ export class Level {
     fissures.position.set(mid.x + nx * (TILE / 2 + 0.015), 1.6, mid.z + nz * (TILE / 2 + 0.015));
     fissures.rotation.y = Math.atan2(nx, nz);
     g.add(fissures);
+    // The same cracks run across the top: with the wall below the room, the camera sees nothing else of it.
+    const top = new THREE.Group(), across = secretDoorFace({ width: TILE * 3, height: TILE, color: 0xff8a3a, kind: "crack", glow: 5 });
+    across.rotation.x = -Math.PI / 2; top.add(across);
+    top.position.set(mid.x, 3.23, mid.z); top.rotation.y = Math.atan2(nx, nz);
+    g.add(top);
     const light = new THREE.PointLight(0xff7a2a, 6, 7, 1.8);
     light.position.set(mid.x + nx * 1.6, 1.4, mid.z + nz * 1.6); g.add(light);
     this.group.add(g);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as THREE from "three";
 import { capstoneGeometry, createPropBatches } from "../src/game/props.js";
+import { disposeObject } from "../src/game/dispose.js";
 import { Level } from "../src/game/world.js";
 
 for (const [name, height] of Object.entries({ cave_fungi: 0.48, dungeon_rubble: 0.5, mineral_outcrop: 1.15, carved_pillar: 3.25, bone_scatter: 0.32 })) {
@@ -47,4 +48,10 @@ Level.prototype.clearPillar.call({ pillars: state }, 0, 0);
 assert.ok(state.cleared.has(0));
 batches[0].getMatrixAt(0, matrix);
 assert.equal(matrix.elements[0], 0);
+
+// Leaving a floor frees each batch's own buffers, even though its shape is shared.
+let freed = 0;
+batches[1].addEventListener("dispose", () => freed++);
+disposeObject(new THREE.Group().add(batches[1]));
+assert.equal(freed, 1);
 console.log("Scenery assets passed");
