@@ -102,7 +102,7 @@ function spellMesh(el, size) {
 }
 
 // A soft, tapered ribbon makes moving effects readable from the overhead camera.
-function trailShape() {
+export function trailShape() {
   if (trailGeometry) return trailGeometry;
   const positions = [], colors = [];
   const point = (x, y, z, a) => { positions.push(x, y, z); colors.push(1, 1, 1, a); };

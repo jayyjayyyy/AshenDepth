@@ -36,6 +36,7 @@ import { setTextureSharpness } from "./textures.js";
 import { GRAPHICS, renderPixelRatio, ResolutionGovernor, nearestXZ } from "./graphics.js";
 import { emitClassCast, flightGlyph, updateFlightGlyph } from "./class-vfx.js";
 import { enemyFlightVisual, updateEnemyFlight, enemyImpactVisual, enemySlamVisual, enemySpellBurst } from "./enemy-vfx.js";
+import { arrowStyle, arrowVisual, arrowRain } from "./arrow.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
@@ -1432,7 +1433,7 @@ export class Game {
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
             this.later(wind, () => {
               if (p.dead) return;
-              this.spawnProjectile({ owner: "player", visualClass: this.char.classId, visualId: id, pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
+              this.spawnProjectile({ owner: "player", visualClass: this.char.classId, visualId: id, arrow: arrowStyle(id), pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
             });
           }
           break;
@@ -1442,6 +1443,7 @@ export class Game {
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
           const delay = (e.delay || 0) + (e.delay ? 0 : wind);
           if (/slam|earthsplitter|titans/.test(id)) this.later(delay, () => this.fx.decal("crack", pos, e.radius, 0xffa050, 1.4));
+          if (id === "rain_of_arrows") for (let i = 0; i < (e.ticks || 1); i++) this.later(Math.max(0, delay + i * (e.interval || 0.3) - 0.22), () => { if (this.level) arrowRain(this.fx, pos, e.radius); });
           this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, el, status: { ...e, el, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
           break;
         }
@@ -2476,7 +2478,7 @@ export class Game {
       // Keeps its distance, then shows a red line and fires one fast arrow down it. Step aside.
       if (e.state === "aim") {
         e.t -= dt;
-        if (e.t <= 0) { e.state = "idle"; mobSwing(e, "shoot", "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
+        if (e.t <= 0) { e.state = "idle"; mobSwing(e, "shoot", "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890, arrow: "husk" }); }
         return false;
       }
       const los = this.level.lineOfSight(e.pos, p.pos);
@@ -2978,7 +2980,7 @@ export class Game {
     } else if (ranged) {
       e.avatar.attack("attack", 0.2);
       if (def.ai === "caster") mobSwing(e, "cast", "arcane"); else mobSwing(e, "shoot", "bow");
-      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890, el: def.ai === "caster" ? "death" : undefined });
+      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890, el: def.ai === "caster" ? "death" : undefined, arrow: def.ai === "caster" ? undefined : "husk" });
     } else {
       // Stalker and anything else: a plain strike.
       e.avatar.attack("attack", 0.3); mobSwing(e, "attack", "swing");
@@ -3084,7 +3086,7 @@ export class Game {
         if (clipFor(w.kind)?.type !== "bite") mobSwing(w, "attack", "shot");
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
         const mouth = w.avatar.mouth();
-        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, el: w.el, status: { ...w.shot, el: w.el } });
+        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, arrow: w.kind === "sentry" ? "phantom" : undefined, el: w.el, status: { ...w.shot, el: w.el } });
       } else if (target && w.cd <= 0) {
         w.cd = w.atkCd || 0.7; w.avatar.attack();
         mobSwing(w, "attack", "swing");
@@ -3105,11 +3107,12 @@ export class Game {
   // ================= projectiles, zones, traps =================
   spawnProjectile(o) {
     if (o.owner === "enemy" && !o.src) o.src = this.acting;
-    // Spells are drawn as particles (magic.js); everything else is a plain glowing ball.
-    const glyph = o.visualClass && flightGlyph(o.visualClass, o.visualId, o.color, o.size);
-    const core = glyph || (o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size));
-    const mesh = o.owner === "enemy" ? enemyFlightVisual(core, o.color, o.size, o.dx, o.dz, o.el) : core;
-    if (glyph || o.owner === "enemy") this.scene.add(mesh);
+    // Arrows are solid models (arrow.js), spells are particles (magic.js), and the rest is a plain glowing ball.
+    const arrow = o.arrow && arrowVisual(o.arrow, o.color, o.size, o.dx, o.dz);
+    const glyph = !arrow && o.visualClass && flightGlyph(o.visualClass, o.visualId, o.color, o.size);
+    const core = arrow || glyph || (o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size));
+    const mesh = !arrow && o.owner === "enemy" ? enemyFlightVisual(core, o.color, o.size, o.dx, o.dz, o.el) : core;
+    if (arrow || glyph || o.owner === "enemy") this.scene.add(mesh);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     const y = o.y || 1.1;
     mesh.position.set(pos.x, y, pos.z);
@@ -3124,7 +3127,7 @@ export class Game {
       pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
       pr.mesh.position.set(pr.pos.x, pr.y || 1.1, pr.pos.z);
       if (pr.visualClass) updateFlightGlyph(pr.mesh, dt, pr.dx, pr.dz);
-      if (pr.owner === "enemy") updateEnemyFlight(pr.mesh, dt, pr.speed);
+      if (pr.owner === "enemy" || pr.arrow) updateEnemyFlight(pr.mesh, dt, pr.speed);
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
       if (done && pr.owner === "player" && !pr.ally) this.tryHitCrack(pr.pos, 0.6 + (pr.radius || 0));
       if (!done && pr.owner === "player") {

@@ -316,7 +316,7 @@ export class Hazards {
       sfx.play("bow_multi", tr.wallPos);
       for (const o of [-0.8, 0, 0.8]) {
         const from = V(tr.wallPos.x + (ax ? 0 : o), tr.wallPos.z + (ax ? o : 0));
-        this.game.spawnProjectile({ owner: "enemy", pos: from, dx, dz, speed: 19, range: TILE * 3.4, dmg: this.dmg("arrow"), size: 0.2, color: 0xf0d890 });
+        this.game.spawnProjectile({ owner: "enemy", pos: from, dx, dz, speed: 19, range: TILE * 3.4, dmg: this.dmg("arrow"), size: 0.2, color: 0xf0d890, arrow: "husk" });
       }
     };
     this.game.fx.lineTelegraph(tr.wallPos, dx, dz, TILE * 3, 2.4, 0.35, 0xffd070);
