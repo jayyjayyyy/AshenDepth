@@ -74,6 +74,14 @@ for (const merchantDemon of [true, false]) {
   assert.deepEqual([...times, e.t], Array(3).fill(merchantDemon ? MERCHANT_DEMON.windup.claws : 0.5));
 }
 assert.ok(MERCHANT_DEMON.windup.claws > 0.5);
+// His orbs hit a little softer than other bosses' orbs.
+for (const [def, share] of [[MERCHANT_DEMON, MERCHANT_DEMON.orbDamage], [{}, 0.8]]) {
+  const shots = [], e = { kind: "boss", def, atk: 10, pos: new THREE.Vector3(), avatar: { attack() {} } };
+  const g = Object.assign(Object.create(Game.prototype), { player: { pos: new THREE.Vector3(5, 0, 0) }, fx: { lineTelegraph() {} }, chargeFoe() {}, later: (t, fn) => fn(), spawnProjectile: (o) => shots.push(o.dmg) });
+  g.startPattern(e, "volley", 5);
+  assert.deepEqual(shots, Array(8).fill(10 * share));
+}
+assert.ok(MERCHANT_DEMON.orbDamage < 0.8);
 // After his claws he stands still for a moment, then goes back to the chase.
 {
   const e = { kind: "boss", merchantDemon: true, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 1, pos: new THREE.Vector3(), state: "melee_wind", t: 0 };

@@ -6,6 +6,7 @@ export const MERCHANT_DEMON = {
   hp: 560, atk: 15, def: 9, speed: 3.8, radius: 1.2, height: 4.1,
   color: 0xff5830, xp: 300, gold: [400, 500],
   windup: { claws: 0.8 }, // seconds of warning before the swipe; other bosses give 0.5
+  orbDamage: 0.7, // share of his attack each orb deals; other bosses deal 0.8
   rest: { claws: 1.6, nova: 2.2 }, // seconds he stands still afterwards
   patterns: ["melee", "volley", "melee", "nova", "volley"],
 };

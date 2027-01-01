@@ -2860,7 +2860,7 @@ export class Game {
             if (e.dying) return;
             bossSound("volley", e);
             const n = e.enraged ? 10 : 8, base = aim();
-            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * 0.8, size: 0.55, color: 0xb070ff, el: "arcane" }); }
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * (e.def.orbDamage ?? 0.8), size: 0.55, color: 0xb070ff, el: "arcane" }); }
           });
         } else {
           e.avatar.attack("skill", 0.2, "volley");
