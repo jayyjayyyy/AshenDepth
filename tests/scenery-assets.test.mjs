@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as THREE from "three";
-import { createPropBatches } from "../src/game/props.js";
+import { capstoneGeometry, createPropBatches } from "../src/game/props.js";
 import { Level } from "../src/game/world.js";
 
 for (const [name, height] of Object.entries({ cave_fungi: 0.48, dungeon_rubble: 0.5, mineral_outcrop: 1.15, carved_pillar: 3.25, bone_scatter: 0.32 })) {
@@ -29,6 +29,15 @@ const matrix = new THREE.Matrix4(); batches[0].getMatrixAt(0, matrix);
 const at = new THREE.Vector3().setFromMatrixPosition(matrix);
 assert.deepEqual(at.toArray(), [4, 4, 10], "nested model transforms are preserved");
 assert.notEqual(batches[0].material, model.material, "glow does not alter the shared material");
+
+// The slab covers the whole pillar head, faces outwards and has a texture laid across it.
+const slab = capstoneGeometry();
+slab.computeBoundingBox();
+const box = slab.boundingBox;
+assert.ok(box.max.x - box.min.x > 0.82 && box.max.z - box.min.z > 0.82 && box.min.y === 0);
+const sp = slab.getAttribute("position"), sn = slab.getAttribute("normal");
+for (let i = 0; i < sp.count; i++) assert.ok(sp.getX(i) * sn.getX(i) + sp.getZ(i) * sn.getZ(i) > 0 || sn.getY(i) > 0.99, "slab faces outwards");
+assert.ok([...slab.getAttribute("uv").array].every(v => v >= 0 && v <= 1));
 
 // A pillar removed for a passage stays hidden even if its model loads later.
 const plain = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);

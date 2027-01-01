@@ -51,6 +51,24 @@ export function scatterProp(group, name, spots, plain = [], glow = false) {
   });
 }
 
+// A square slab with bevelled edges. Its bottom sits at y = 0. The texture is laid flat across the top.
+export function capstoneGeometry(width = 0.92, height = 0.2, bevel = 0.07) {
+  const half = width / 2, p = [], uv = [];
+  const ring = (r, y, t = r) => [[-r, y, r, -t, t], [r, y, r, t, t], [r, y, -r, t, -t], [-r, y, -r, -t, -t]];
+  const low = ring(half, 0, half * 0.9), edge = ring(half, height - bevel), top = ring(half - bevel, height);
+  const quad = (...c) => { for (const k of [0, 1, 2, 0, 2, 3]) { const [x, y, z, u, v] = c[k]; p.push(x, y, z); uv.push(u / width + 0.5, v / width + 0.5); } };
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    quad(low[i], low[j], edge[j], edge[i]); quad(edge[i], edge[j], top[j], top[i]);
+  }
+  quad(...top);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
 export function createPropBatches(src, spots, glow = false, trackSpots = false) {
   src.updateMatrixWorld(true);
   const dummy = new THREE.Object3D(), matrix = new THREE.Matrix4(), batches = [];

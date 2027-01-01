@@ -4,7 +4,7 @@ import { makeRng } from "./rng.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
-import { dress, scatterProp, loadProp, createPropBatches } from "./props.js";
+import { dress, scatterProp, loadProp, capstoneGeometry, createPropBatches } from "./props.js";
 import { buildWallDecor } from "./walldecor.js";
 import { groupStoneBox } from "./graphics.js";
 import { secretDoorFace } from "./secret-door.js";
@@ -268,9 +268,13 @@ export class Level {
         dummy.position.set(px, 0.17, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2, dummy.matrix);
         dummy.position.set(px, 3.1, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2 + 1, dummy.matrix);
       });
-      pillars.castShadow = plinth.castShadow = true;
-      this.group.add(pillars, plinth);
-      const state = this.pillars = { spots: pillarSpots, pillars, plinth, cleared: new Set(), modelSlots: [] };
+      // A carved slab finishes the top, which is the part the overhead camera sees.
+      const slabMat = weather(new THREE.MeshStandardMaterial({ map: tex.capstone.map, normalMap: tex.capstone.normalMap, roughness: 0.92 }), "cap");
+      const slabs = new THREE.InstancedMesh(capstoneGeometry(), slabMat, pillarSpots.length);
+      pillarSpots.forEach(([px, pz], k) => { dummy.position.set(px, 3.13, pz); dummy.updateMatrix(); slabs.setMatrixAt(k, dummy.matrix); });
+      pillars.castShadow = plinth.castShadow = slabs.castShadow = slabs.receiveShadow = true;
+      this.group.add(pillars, plinth, slabs);
+      const state = this.pillars = { spots: pillarSpots, pillars, plinth, cleared: new Set(), modelSlots: pillarSpots.map((_, k) => [{ batch: slabs, index: k }]) };
       loadProp("carved_pillar").then((src) => {
         if (!src) return;
         const batches = createPropBatches(src, pillarSpots.map(([x, z]) => ({ x, z })), false, true);
