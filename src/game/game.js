@@ -1190,6 +1190,15 @@ export class Game {
     e.fire = null;
   }
 
+  // While his fire burns it eats part of every shot from a hero who stays far away.
+  fireWard(e) {
+    const w = e.def?.ward;
+    if (!w || e.state === "tired" || dist2(e.pos, this.player.pos) <= w.far) return 1;
+    this.fx.sparks(V(e.pos.x, e.pos.z), 0xff6a2a, 4, 4);
+    if (!e.wardTold) { e.wardTold = true; this.ui.toast("His fire burns up shots from far away. Step closer, or wait until it goes out.", "#ff9a50"); }
+    return w.share;
+  }
+
   merchantDemonDefeated(e) {
     this.bossDead = true; this.bossLocked = false; this.boss = null;
     this.slowMo = 0.9; sfx.play("victory"); this.track("bosses");
@@ -1887,7 +1896,7 @@ export class Game {
     if (o.shatter && e.slow > 0) { talentMul *= o.shatter; this.fx.sparks(V(e.pos.x, e.pos.z), 0xbff0ff, 6, 4); }
     const mods = st.mods;
     const critMul = 1.75 + (own ? (tl.critDmg || 0) + mods.critBonus : 0);
-    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) + (own ? mods.critBonus : 0) : crit ? critMul : 1) * marked * talentMul * (this.curseDef.enemyTaken || 1) * (50 / (50 + e.defn)));
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) + (own ? mods.critBonus : 0) : crit ? critMul : 1) * marked * talentMul * (own ? this.fireWard(e) : 1) * (this.curseDef.enemyTaken || 1) * (50 / (50 + e.defn)));
     if (own && crit && tl.critHeal && (this.time - (this.lastCritHeal || -9)) > 0.25) {
       this.lastCritHeal = this.time;
       this.char.hp = Math.min(st.hp, this.char.hp + st.hp * tl.critHeal);
@@ -2641,6 +2650,11 @@ export class Game {
           if (e.pullCd <= 0 && d > WARDEN_PULL_RANGE && this.level.lineOfSight(e.pos, p.pos)) { this.startPattern(e, "pull", d); return false; }
         }
         const moved = d > e.r + 1.6 ? this.chase(e, dt, speed, d) : false;
+        if (def.leap) {
+          // Only the time he spends hunting you counts, not his rests or wind-ups.
+          e.farT = d > def.leap.far ? (e.farT || 0) + dt : 0;
+          if (e.actionCd <= 0 && e.farT >= def.leap.patience) { e.farT = 0; this.startPattern(e, "leap", d); return false; }
+        }
         if (e.actionCd <= 0) {
           const pats = e.phasePatterns || def.patterns;
           const pat = pats[e.patternIdx++ % pats.length];
@@ -2668,11 +2682,13 @@ export class Game {
         e.liftY = (1 - arc ** 2.8) * 3.2; // quick up, a float at the top, quick down
         if (e.t <= 0) {
           e.liftY = 0;
-          this.fx.ring(e.pos, WARDEN_LEAP_R, 0xffa060, 0.5); enemySlamVisual(this.fx, e.pos, WARDEN_LEAP_R); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
+          const R = def.leap?.radius ?? WARDEN_LEAP_R, dmg = e.atk * (def.leap?.damage ?? 1.8);
+          this.fx.ring(e.pos, R, 0xffa060, 0.5); enemySlamVisual(this.fx, e.pos, R); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
           bossSound("slam", e, { vol: 1.2 });
-          if (dist2(e.pos, p.pos) < WARDEN_LEAP_R + p.r) this.hurtPlayer(e.atk * 1.8, e);
-          this.hurtAlliesNear(e.pos, WARDEN_LEAP_R, e.atk * 1.8);
-          e.state = "chase"; e.actionCd = pace;
+          if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(dmg, e);
+          this.hurtAlliesNear(e.pos, R, dmg);
+          if (e.merchantDemon) this.startPattern(e, "melee", d); // straight into his claws
+          else { e.state = "chase"; e.actionCd = pace; }
         }
         return true;
       }
@@ -2966,10 +2982,12 @@ export class Game {
       case "leap": {
         // Lands where you're standing now; the circle shows where. Move!
         let to = V(p.pos.x, p.pos.z);
+        // Standing against a wall doesn't stop the Ash Demon: he lands as close to you as he fits.
+        if (e.merchantDemon) for (let k = 0; k <= 1 && !this.level.fits(to.x, to.z, e.r); k += 0.05) to = V(p.pos.x + (e.pos.x - p.pos.x) * k, p.pos.z + (e.pos.z - p.pos.z) * k);
         if (!this.level.fits(to.x, to.z, e.r)) { e.state = "slam_wind"; e.t = 1.05; e.avatar.attack("skill", 1.05, "slam"); this.fx.telegraph(e.pos, 5, 1.05); break; }
         e.leap = { from: e.pos.clone(), to };
         e.state = "leap_wind"; e.t = 0.55;
-        this.fx.telegraph(to, WARDEN_LEAP_R, 1.15, 0xff5030);
+        this.fx.telegraph(to, e.def.leap?.radius ?? WARDEN_LEAP_R, 1.15, 0xff5030);
         e.avatar.attack("skill", 1.15, "leap");
         e.avatar.motion.crouch(1, e.t); // sinks down before it jumps
         bossSound("boss_swing", e);

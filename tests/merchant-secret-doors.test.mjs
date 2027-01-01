@@ -127,6 +127,39 @@ assert.ok(MERCHANT_DEMON.windup.nova - (7.5 - 2.3) / slowest >= 0.5);
   assert.ok(skin.ei === 1 && skin.m.color.r === 1, "resting twice never leaves him dark");
   assert.ok(Math.abs(still - MERCHANT_DEMON.rest.claws) < 0.15, "claw opening lasts as long as it should");
 }
+// Stay far away and he leaps, lands where he fits, and goes straight for his claws. Close fighters never trigger it.
+{
+  const make = (x) => {
+    const e = { kind: "boss", merchantDemon: true, def: MERCHANT_DEMON, aggro: true, enraged: true, r: 1.2, atk: 10, pos: new THREE.Vector3(), state: "chase", actionCd: 0, patternIdx: 1, avatar: { attack() {}, motion: { crouch() {} } } };
+    const hurt = [], patterns = [], g = Object.assign(Object.create(Game.prototype), { char: {}, player: { pos: new THREE.Vector3(x, 0, 0), r: 0.5 }, fx: { telegraph() {}, ring() {}, sparks() {}, add() {} }, level: { fits: (px) => px < 8 }, chase: () => true, hurtPlayer: (n) => hurt.push(n), hurtAlliesNear() {} });
+    const start = g.startPattern;
+    g.startPattern = function (foe, pat, d) { patterns.push(pat); if (pat === "leap" || pat === "melee") start.call(this, foe, pat, d); };
+    return { e, g, hurt, patterns };
+  };
+  const far = make(9);
+  far.e.actionCd = MERCHANT_DEMON.leap.patience + 0.05;
+  for (let i = 0; i < 40 && far.e.state === "chase"; i++) far.g.bossAI(far.e, 0.1, 9, 4);
+  assert.deepEqual(far.patterns, ["leap"]);
+  assert.ok(far.e.leap.to.x < 8 && far.e.leap.to.x > 7, "he lands beside a hero who hugs the wall");
+  for (let i = 0; i < 20 && far.e.state !== "melee_chase"; i++) far.g.bossAI(far.e, 0.1, 9, 4);
+  assert.deepEqual(far.patterns, ["leap", "melee"]);
+  assert.deepEqual(far.hurt, [10 * MERCHANT_DEMON.leap.damage]);
+  const near = make(3);
+  near.e.actionCd = 5;
+  for (let i = 0; i < 60; i++) near.g.bossAI(near.e, 0.1, 3, 4);
+  assert.ok(!near.patterns.includes("leap"));
+
+  // His fire weakens hits from far away, but not up close and not while it is out.
+  let told = 0;
+  const g = Object.assign(Object.create(Game.prototype), { player: { pos: new THREE.Vector3(9, 0, 0) }, fx: { sparks() {} }, ui: { toast() { told++; } } });
+  const foe = { def: MERCHANT_DEMON, pos: new THREE.Vector3(), state: "chase" };
+  assert.equal(g.fireWard(foe), MERCHANT_DEMON.ward.share);
+  assert.equal(g.fireWard(foe), MERCHANT_DEMON.ward.share);
+  assert.equal(told, 1, "he explains it once");
+  foe.state = "tired"; assert.equal(g.fireWard(foe), 1);
+  foe.state = "chase"; g.player.pos.x = 4; assert.equal(g.fireWard(foe), 1);
+  g.player.pos.x = 9; assert.equal(g.fireWard({ ...foe, def: {} }), 1, "other bosses have no such fire");
+}
 game.track = () => {};
 game.dropItem = (pos, rarity, item) => drops.push({ pos, item });
 game.merchantDemonDefeated(game.boss);
