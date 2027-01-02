@@ -20,8 +20,9 @@ export async function model(key) {
   if (!a.mixer) throw new Error(`${key} did not load`);
   a.mixer.stopAllAction();
   const add = (clip, name) => { if (clip) { const c = clip.clone(); c.name = name; clips.push(c); } };
-  add(a.anim.idle, "idle"); add(a.anim.run, "run"); if (a.anim.walk !== a.anim.run) add(a.anim.walk, "walk");
-  for (const k of ["attack", "attack_alt", "skill"]) if (a.anim.attacks[k]) add(a.anim.attacks[k].full, `${k}@${a.anim.attacks[k].strike.toFixed(3)}`);
+  const gait = (k) => { const g = a.motion.info?.[k]; return g ? `${k}~${(g.speed * a.motion.scale()).toFixed(3)}~${g.feet[0].strike.toFixed(3)}` : k; }; // the speed a stride was made for, one metre tall
+  add(a.anim.idle, "idle"); add(a.anim.run, gait("run")); if (a.anim.walk !== a.anim.run) add(a.anim.walk, gait("walk"));
+  for (const [k, m] of Object.entries(a.anim.attacks)) add(m.full, `${k}@${m.strike.toFixed(3)}`); // every ability with a motion of its own too
   body.traverse((o) => { if (o.isMesh) o.material.emissiveIntensity = Math.min(1, o.material.emissiveIntensity); });
   // A wrapper keeps every clip's path the same however many things sit beside the body.
   const root = new THREE.Scene(); body.name ||= "body"; root.add(body); const mark = new THREE.Object3D(); mark.name = "mark"; root.add(mark);

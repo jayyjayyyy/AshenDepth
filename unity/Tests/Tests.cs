@@ -142,6 +142,17 @@ static class Tests {
     throw new Exception($"never found a floor with {what}");
   }
 
+  // Four skeletons never bunch up: not when raised, not following you, not around one enemy.
+  static string Spread() {
+    var g = new Game(new Rng(3)); g.show = _ => { }; g.Start(Rules.NewHero("necromancer")); string told = "skeletons keep apart:";
+    double Closest() { var s = g.allies.Where(a => a.Alive && a.def.id == "skeleton").ToList(); if (s.Count != 4) throw new Exception($"{s.Count} skeletons"); return s.SelectMany(a => s.Where(b => b != a).Select(b => a.pos.To(b.pos))).Min(); }
+    void Check(string when, double least) { double c = Closest(); if (c < least) throw new Exception($"skeletons {c:0.00} apart {when}"); told += $" {c:0.0} {when},"; }
+    void Run(double t) { for (; t > 0; t -= 1 / 30.0) { g.p.invuln = 9; foreach (var a in g.allies) { a.hp = a.maxHp; a.life = 99; } g.Update(1 / 30.0); } }
+    var z = g.foes.First(e => !e.big); g.foes.Clear(); g.hero.mp = 999; for (int i = 0; i < 6 && g.allies.Count < 4; i++) { g.Use("raise_skeletons"); Run(0.5); g.hero.mp = 999; if (g.allies.Count < 4) Run(12); }
+    Check("raised", 0.9); g.moveX = 1; Run(1); g.moveX = 0; Run(1.5); Check("following", 0.9);
+    z.pos = g.p.pos + new V(2, 0); z.asleep = false; g.foes.Add(z); z.hp = z.maxHp = 1e9; Run(3); Check("fighting", 0.8); return told;
+  }
+
   static int Main(string[] args) {
     var want = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "../../../golden.txt")); var got = Golden().ToList(); int bad = 0;
     for (int i = 0; i < Math.Max(want.Length, got.Count); i++) {
@@ -150,6 +161,7 @@ static class Tests {
     }
     Console.WriteLine(bad == 0 ? $"rules: all {got.Count} results match the web version" : $"rules: {bad} of {want.Length} differ");
     Fixed(); foreach (var s in new[] { "vault", "sanctum", "finds", "demon", "mordecai" }) Console.WriteLine(Secrets(s));
+    Console.WriteLine(Spread());
     foreach (var c in Data.ClassOrder) Console.WriteLine(Play(c, null, 13, 11));
     Console.WriteLine(Play("necromancer", "rush", 16, 5)); Console.WriteLine(Play("knight", "daily", 7, 6));
     const string sounds = "unity/Assets/Resources/web/sounds"; // only there after `npm run unity:assets`
