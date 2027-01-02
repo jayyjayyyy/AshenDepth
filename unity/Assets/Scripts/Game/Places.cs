@@ -60,7 +60,7 @@ public partial class Game {
     placeT += dt; UpdateSecrets(dt); UpdateFinds();
     if (!map.rest && !bossLocked && boss != null) { var t = Level.TileAt(p.pos); var b = map.boss; if (t.x > b.x && t.x < b.x + b.w - 1 && t.y > b.y && t.y < b.y + b.h - 1) LockBoss(); }
     if (ashLimit > 0 && !bossLocked && !bossDead && (ash += dt) >= ashLimit) { ash = 0; ashLimit = 75; hunters++; Hunter(); }
-    foreach (var l in lines) Trapped(l, dt);
+    var all = foes.ToArray(); foreach (var l in lines) Trapped(l, all, dt); // one copy for every trap: they can kill
     if (theme == "frozen" && !(bossLocked && !bossDead) && !Has("pilgrims_boots") && (frostT -= dt) <= 0) {
       if (frostAt is not { } at) { frostAt = p.pos; frostT = 1.3; Warn(p.pos, 2.2, 1.3, 0x7ac8ff); }
       else { Ring(at, 2.2, 0xbfe8ff); if (p.pos.To(at) < 2.2 && p.invuln <= 0) { p.frozenT = 2; p.Flash(0x9ad8ff); Float(p.pos, "Frozen!", "info"); } frostAt = null; frostT = Rand(13, 21); }
@@ -91,22 +91,22 @@ public partial class Game {
   }
 
   // ---------- traps (they hurt enemies too) ----------
-  void Trapped(Trapline l, double dt) {
+  void Trapped(Trapline l, Enemy[] all, double dt) {
     var h = l.h; double power = Rules.Scale(floor).atk;
     bool In(V q, V at, double more) => Math.Abs(q.x - at.x) < 1 + more && Math.Abs(q.z - at.z) < 1 + more;
-    void Bite(object who, Action act, double wait) { if (l.hit.TryGetValue(who, out double t) && t > placeT) return; l.hit[who] = placeT + wait; act(); }
+    bool Bite(object who, double wait) { if (l.hit.TryGetValue(who, out double t) && t > placeT) return false; l.hit[who] = placeT + wait; return true; }
     for (int i = 0; i < l.parts.Count; i++) {
       var x = l.parts[i];
       switch (h.type) {
         case "spikes": {
           double at = (placeT + h.offset + h.phases[i]) % h.period; x.t = at < h.period - 1.4 ? 0 : at < h.period - 0.8 ? 0.3 : 1; x.on = x.t == 1; if (!x.on) break;
-          if (In(p.pos, x.pos, p.r * 0.4)) Bite(p, () => Hurt(10 * power), 1);
-          foreach (var e in foes.ToList()) if (!e.asleep && In(e.pos, x.pos, 0)) Bite(e, () => Burn(e, 15 * power), 1); break;
+          if (In(p.pos, x.pos, p.r * 0.4) && Bite(p, 1)) Hurt(10 * power);
+          foreach (var e in all) if (!e.asleep && In(e.pos, x.pos, 0) && Bite(e, 1)) Burn(e, 15 * power); break;
         }
         case "vents": {
           double at = (placeT + h.phases[i]) % h.period; bool was = x.on; x.on = at > h.period - 1.6; x.t = x.on ? 1 : Math.Max(0, (at - (h.period - 2.4)) / 0.8); if (!was && x.on) Ring(x.pos, 1.55, 0xff6a1a); if (!x.on) break;
-          if (p.pos.To(x.pos) < 1.25 + p.r && !Has("pilgrims_boots")) Bite(p, () => { Hurt(6.5 * power); for (int k = 1; k <= 5; k++) Later(k * 0.5, () => Hurt(2 * power)); }, 2.5);
-          foreach (var e in foes.ToList()) if (!e.asleep && e.pos.To(x.pos) < 1.25 + e.r) Bite(e, () => Burn(e, 20 * power), 0.9); break;
+          if (p.pos.To(x.pos) < 1.25 + p.r && !Has("pilgrims_boots") && Bite(p, 2.5)) { Hurt(6.5 * power); for (int k = 1; k <= 5; k++) Later(k * 0.5, () => Hurt(2 * power)); }
+          foreach (var e in all) if (!e.asleep && e.pos.To(x.pos) < 1.25 + e.r && Bite(e, 0.9)) Burn(e, 20 * power); break;
         }
         case "pool":
           if (p.pos.To(x.pos) < h.r && !Has("pilgrims_boots")) p.slowT = Math.Max(p.slowT, 0.15);
@@ -114,8 +114,8 @@ public partial class Game {
         case "saw": {
           double len = (h.tiles.Count - 1) * Level.Size; l.t += l.dir * h.speed * dt; if (l.t > len) { l.t = len; l.dir = -1; } else if (l.t < 0) { l.t = 0; l.dir = 1; }
           V a = Level.Center(h.tiles[0]), way = (Level.Center(h.tiles[^1]) - a).Unit; x.pos = a + way * l.t;
-          if (p.pos.To(x.pos) < 0.85 + p.r) Bite(p, () => { Hurt(9 * power); var side = new V(way.z, -way.x); level.Move(ref p.pos, side * ((p.pos - x.pos).Dot(side) >= 0 ? 1.2 : -1.2), p.r); }, 0.6);
-          foreach (var e in foes.ToList()) if (!e.asleep && e.pos.To(x.pos) < 0.9 + e.r) Bite(e, () => Burn(e, 13.5 * power), 0.6); break;
+          if (p.pos.To(x.pos) < 0.85 + p.r && Bite(p, 0.6)) { Hurt(9 * power); var side = new V(way.z, -way.x); level.Move(ref p.pos, side * ((p.pos - x.pos).Dot(side) >= 0 ? 1.2 : -1.2), p.r); }
+          foreach (var e in all) if (!e.asleep && e.pos.To(x.pos) < 0.9 + e.r && Bite(e, 0.6)) Burn(e, 13.5 * power); break;
         }
         default: { // a plate in a corridor: step on it and arrows fly out of the wall
           x.on = l.t > 0; if ((l.t -= dt) > 0 || !In(p.pos, x.pos, -0.15)) break;

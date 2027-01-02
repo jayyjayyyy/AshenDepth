@@ -85,6 +85,24 @@ static class Tests {
     return $"{cls} {mode ?? "normal"}: floor {floors}, level {h.level}, {h.kills} kills, {wins} bosses, {h.relics.Count} relics, saw {seen.Count} kinds of effect";
   }
 
+  // Mistakes the game once made.
+  static void Fixed() {
+    void Check(bool ok, string what) { if (!ok) throw new Exception(what); }
+    Game On(int floor, string cls = "knight") { var g = new Game(new Rng(3)); var h = Rules.NewHero(cls); h.floor = floor; g.Start(h); g.foes.RemoveAll(e => e != g.boss); return g; }
+    void Run(Game g, double t, Action each = null) { for (; t > 0; t -= 1 / 30.0) { g.Update(1 / 30.0); each?.Invoke(); } }
+
+    var g = On(1); var b = g.boss; g.p.pos = Level.Center(g.map.boss); b.asleep = false; b.aggro = true; b.pos = g.p.pos + new V(1.5, 0); b.hp = b.maxHp = 1e9; b.poison = 9; b.poisonDps = 1; b.state = "spin"; b.t = 1.8; b.tick = 0.3; g.hero.hp = g.stats.hp;
+    Run(g, 1); Check(g.hero.hp < g.stats.hp, "a poisoned boss spins without hurting anyone");
+
+    g = On(1); g.p.pos = Level.Center(g.map.start); g.streak = 12; Run(g, 0.1); Check(g.streak == 0, "the streak stays on screen after it ended");
+
+    var seen = new List<string>(); g.show = c => seen.Add(c.kind); g.hero.hp = 1; g.p.invuln = 0; g.Hurt(1e9); Check(seen.Contains("died") && !seen.Contains("dead"), "a death isn't kept until the fall is over");
+
+    // Memory thrown away in every frame makes a phone stutter when it cleans up.
+    g = new Game(new Rng(2)); var h = Rules.NewHero("mage"); h.floor = 13; g.Start(h); void Live() { h.hp = g.stats.hp; g.Update(1 / 60.0); } for (int i = 0; i < 300; i++) Live();
+    long had = GC.GetAllocatedBytesForCurrentThread(); for (int i = 0; i < 1000; i++) Live(); had = (GC.GetAllocatedBytesForCurrentThread() - had) / 1000; Check(had < 20000, $"{had} bytes thrown away every frame"); Console.WriteLine($"memory: {had} bytes a frame with {g.foes.Count} enemies");
+  }
+
   // Walks through a vault, a sanctum, a note, dropped embers and the merchant, doing what a player would.
   static string Secrets(string what) {
     for (int seed = 1; seed < 400; seed++) {
@@ -142,7 +160,7 @@ static class Tests {
       if (w != g && bad++ < 6) Console.WriteLine($"FAIL line {i + 1}\n  web   {w}\n  unity {g}");
     }
     Console.WriteLine(bad == 0 ? $"rules: all {got.Count} results match the web version" : $"rules: {bad} of {want.Length} differ");
-    foreach (var s in new[] { "vault", "sanctum", "finds", "demon", "mordecai" }) Console.WriteLine(Secrets(s));
+    Fixed(); foreach (var s in new[] { "vault", "sanctum", "finds", "demon", "mordecai" }) Console.WriteLine(Secrets(s));
     Console.WriteLine(Spread());
     foreach (var c in Data.ClassOrder) Console.WriteLine(Play(c, null, 13, 11));
     Console.WriteLine(Play("necromancer", "rush", 16, 5)); Console.WriteLine(Play("knight", "daily", 7, 6));

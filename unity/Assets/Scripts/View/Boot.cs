@@ -4,7 +4,7 @@ using UnityEngine.UIElements;
 
 // Starts the game, runs the simulation every frame and points the camera.
 public class Boot : MonoBehaviour {
-  public Game game; public Camera eye; public Menus menus; public Sounds sounds; Hud hud; Actors actors; Fx fx; Stage stage; VisualElement root; Rect safe; Vector3 look;
+  public Game game; public Camera eye; public Menus menus; public Sounds sounds; public Stage stage; Hud hud; Actors actors; Fx fx; VisualElement root; Rect safe; Vector3 look;
 
   [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)] static void Go() => new GameObject("Ashen Depths").AddComponent<Boot>();
 
@@ -19,7 +19,7 @@ public class Boot : MonoBehaviour {
     Leave(); game = new Game(); game.show = Cue; game.save = hero => Saves.Save(hero, game.rested); game.feat = (stat, n, best) => { foreach (var news in Saves.Feat(stat, n, best)) if (news.StartsWith("New Codex")) game.Say(news); else game.Banner(news, ""); }; game.read = Saves.Kept.notes; game.grudge = Saves.Count("grudge") > 0;
     hud.style.display = DisplayStyle.Flex; menus.Close(); game.Start(h); hud.Focus();
   }
-  public void Leave() { if (game != null) Clean(); game = null; hud.style.display = DisplayStyle.None; }
+  public void Leave() { if (game != null) { Clean(); sounds.Mood("calm"); } game = null; hud.style.display = DisplayStyle.None; }
   void Clean() { actors.Clear(); fx.Clear(); hud.Wipe(); }
 
   void Cue(Cue c) {
@@ -28,6 +28,7 @@ public class Boot : MonoBehaviour {
       case "sound": sounds.Play(c.text, c.a); break;
       case "mood": sounds.Mood(c.text); break;
       case "relics": menus.Relics(c.list); break;
+      case "died": menus.Fell(); break; // kept now, so closing the app during the fall doesn't undo it
       case "dead": menus.Death(); break;
       case "note": Saves.Keep(); menus.Note(c.text); break;
       default: hud.Say(c); fx.Cue(c); break;
@@ -40,8 +41,8 @@ public class Boot : MonoBehaviour {
     if (game == null) return; float dt = Mathf.Min(Time.deltaTime, 0.05f);
     if (!menus.Open) { hud.Steer(); game.Update(dt); if (game == null) return; }
     else dt = 0;
-    stage.Update(dt); fx.Update(game, dt); actors.Show(new Body[] { game.p }.Where(p => !game.p.dead).Concat(game.foes).Concat(game.allies.Where(a => a.Alive)), dt);
-    look = Vector3.Lerp(look, Space3.At(game.p.pos), 1 - Mathf.Exp(-9 * dt)); eye.transform.position = look + new Vector3(0, 14, -9.5f) + Random.insideUnitSphere * (fx.shake * 0.6f); sounds.Hear(game.p.pos); hud.Refresh(dt);
+    stage.Update(dt); fx.Update(game, dt, stage.fires); float live = game.hitStop > 0 ? 0 : game.slowMo > 0 ? dt * 0.35f : dt; /* bodies hold still with the simulation */ actors.Show(new Body[] { game.p }.Where(p => !game.p.dead).Concat(game.foes).Concat(game.allies.Where(a => a.Alive)), live, eye);
+    look = Vector3.Lerp(look, Space3.At(game.p.pos), 1 - Mathf.Exp(-9 * dt)); eye.transform.position = look + new Vector3(0, 14, -9.5f) + (dt > 0 ? Random.insideUnitSphere * (fx.shake * 0.6f) : Vector3.zero); sounds.Hear(game.p.pos); hud.Refresh(dt);
   }
   // Phones close apps without warning, so the floor is saved as it starts; here we only open the menu.
   void OnApplicationPause(bool away) { if (away) Saves.Flush(); if (away && game != null && !menus.Open && !game.p.dead) menus.Pause(); }

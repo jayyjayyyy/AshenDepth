@@ -8,7 +8,7 @@ using UnityEngine;
 // What the phone remembers: the run at its last bonfire and at the start of this floor, and everything kept between runs.
 public class Kept {
   public Dictionary<string, double> counts = new(); public HashSet<string> unlocked = new(), feats = new(); public List<string> notes = new();
-  public float sound = 0.8f, music = 0.6f; public string difficulty = "normal"; public bool told;
+  public float sound = 0.8f, music = 0.6f; public string difficulty = "normal"; public bool told, shadows = true;
 }
 public static class Saves {
   public static readonly Dictionary<string, (string stat, int need, string text)> Locked = new() { ["deathknight"] = ("bossDeaths", 10, "Die in a boss fight 10 times"), ["jester"] = ("goldenKills", 1, "Defeat a golden enemy"), ["ranger"] = ("flawlessBoss", 1, "Defeat a floor boss without taking a hit in the fight") };

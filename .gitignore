@@ -60,3 +60,4 @@ unity/Assets/StreamingAssets/
 unity/Assets/Resources/web/
 unity/Tests/View/bin/
 unity/Tests/View/obj/
+unity/Assets/Resources/fonts/*.asset

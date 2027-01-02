@@ -5,7 +5,7 @@ using System.Linq;
 // The game itself, with no Unity in it: it moves everyone, decides what hits, and tells the view what to show through Cue.
 // Ported from src/game/game.js. Foes.cs holds the enemies, Places.cs the things you find on a floor.
 
-// Something to show or hear. kind: say, banner, float, ring, sparks, warn, warnline, warncone, arc, beam, bolt, pool, sound, mood, shake, loot, relics, dead, floor.
+// Something to show or hear. kind: say, banner, float, ring, sparks, warn, warnline, warncone, arc, beam, bolt, pool, sound, mood, shake, loot, relics, died (at once), dead (after the fall), floor, note.
 public class Cue { public string kind, text, sub, style; public V a, b; public double r, w, time; public uint color; public bool mine; public List<V> path; public List<string> list; }
 
 public class Body {
@@ -100,7 +100,7 @@ public partial class Game {
     if (p.dead) { time += dt; RunTimers(); UpdateShots(dt); return; }
     if (hitStop > 0) { hitStop -= dt; return; }
     if (slowMo > 0) { slowMo -= dt; dt *= 0.35; }
-    time += dt; hero.run.time += dt;
+    time += dt; hero.run.time += dt; if (time > streakT) streak = 0;
     RunTimers();
     foreach (var k in p.cds.Keys.ToList()) p.cds[k] = Math.Max(0, p.cds[k] - dt);
     p.buffs.RemoveAll(b => b.until <= time); Refresh();
@@ -156,7 +156,7 @@ public partial class Game {
     var at = Nearest(p.pos, basic ? 13 : 15); var dir = at != null ? (at.pos - p.pos).Unit : p.face;
     double wind = basic ? 0.2 : 0.3, dur = basic ? 0.42 : 0.55;
     p.aim = dir; p.aimT = dur; if (!Moving) p.face = dir;
-    p.Swing(basic ? "attack" : "skill", wind); p.swing = new Swing { strikeIn = wind, dur = dur, dir = dir, step = basic ? 0.42 : 0.72, left = basic ? 0.42 : 0.72 };
+    p.Swing(basic ? "attack" : id, wind); // an ability plays the motion made for it p.swing = new Swing { strikeIn = wind, dur = dur, dir = dir, step = basic ? 0.42 : 0.72, left = basic ? 0.42 : 0.72 };
     if (basic) p.cds[id] = Math.Max(p.cds[id], wind + 0.14);
     var effects = Data.Abilities[id].effects; double power = Rules.Power(hero, id).dmg; bool steady = false;
     if (basic && hero.classId == "archer" && p.stillT >= 0.8) { steady = true; p.stillT = 0; Ring(p.pos, 1.2, 0xffd24a, 0.25); } // Steady Aim: a heavy piercing shot
@@ -307,9 +307,9 @@ public partial class Game {
   }
   void Rise(double share, string title, string sub) { hero.hp = stats.hp * share; p.invuln = 1.5; Ring(p.pos, 4, 0xff8a2a, 0.8); Banner(title, sub); }
   void Die() {
-    hero.hp = 0; p.dead = true; Sound("fallen"); show(new Cue { kind = "mood", text = "calm" });
+    hero.hp = 0; p.dead = true; streak = 0; Sound("fallen"); show(new Cue { kind = "mood", text = "calm" });
     if (bossLocked && !bossDead) feat("bossDeaths", 1, false);
-    Later(1.4, () => show(new Cue { kind = "dead" }));
+    show(new Cue { kind = "died" }); Later(1.4, () => show(new Cue { kind = "dead" }));
   }
 
   // ---------- potions and cards ----------
