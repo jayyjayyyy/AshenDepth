@@ -60,7 +60,7 @@ public partial class Fx {
 
   void Fly(Shot s, GameObject go, float dt) {
     string kind = Kind(s.look); float gone = 1 - (float)(s.left / s.far), age = Time.time; var at = Space3.At(s.pos, kind == "rock" ? 0.3f + Mathf.Sin(gone * Mathf.PI) * 1.1f : 1); var c = Space3.Rgb(s.color); var along = Quaternion.LookRotation(Space3.At(s.dir));
-    if (kind == "soul") at += along * Vector3.right * (Mathf.Sin(age * 11 + go.GetInstanceID()) * .1f) + Vector3.up * (Mathf.Sin(age * 8) * .07f);
+    if (kind == "soul") at += along * Vector3.right * (Mathf.Sin(age * 11 + go.GetHashCode() % 100) * .1f) + Vector3.up * (Mathf.Sin(age * 8) * .07f);
     go.transform.SetPositionAndRotation(at, kind switch { "rock" => Quaternion.Euler(age * 540, age * 320, 0), "knife" => along * Quaternion.Euler(age * 1100, 0, 0), "spear" or "ice" or "blood" => along * Quaternion.Euler(0, 0, age * (kind == "blood" ? 420 : 200)), "orb" => along * Quaternion.Euler(0, 0, age * 300), _ => along });
     void Puff(float a_second, Color color, float size, float life, float spread, float rise) { if (Random.value < dt * a_second) mist.Emit(new ParticleSystem.EmitParams { position = at - Space3.At(s.dir) * .25f + Random.insideUnitSphere * .12f, velocity = Random.insideUnitSphere * spread + Vector3.up * rise, startColor = color, startSize = size * Random.Range(.7f, 1.3f), startLifetime = life * Random.Range(.7f, 1.3f) }, 1); }
     switch (kind) {
