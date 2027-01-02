@@ -18,7 +18,7 @@
     "unity:assets": "node tools/unity-assets.mjs"
   },
   "dependencies": {
-    "@capacitor/core": "7.6.11",
+    "@capacitor/core": "9.2.1",
     "@fontsource/cinzel": "5.2.6",
     "@fontsource/inter": "5.2.6",
     "three": "0.187.0"
