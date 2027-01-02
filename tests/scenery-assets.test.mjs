@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as THREE from "three";
-import { capstoneGeometry, createPropBatches } from "../src/game/props.js";
-import { disposeObject } from "../src/game/dispose.js";
+import { capstoneGeometry, createPropBatches, rubbleGeometry, RUBBLE_KINDS } from "../src/game/props.js";
+import { disposeObject, SHARED } from "../src/game/dispose.js";
 import { Level } from "../src/game/world.js";
 
-for (const [name, height] of Object.entries({ cave_fungi: 0.48, dungeon_rubble: 0.5, mineral_outcrop: 1.15, carved_pillar: 3.25, bone_scatter: 0.32 })) {
+for (const [name, height] of Object.entries({ cave_fungi: 0.48, mineral_outcrop: 1.15, carved_pillar: 3.25, bone_scatter: 0.32 })) {
   const glb = fs.readFileSync(new URL(`../public/models/props/${name}.glb`, import.meta.url));
   assert.equal(glb.readUInt32LE(0), 0x46546c67, name);
   assert.equal(glb.readUInt32LE(4), 2, name);
@@ -39,6 +39,22 @@ assert.ok(box.max.x - box.min.x > 0.82 && box.max.z - box.min.z > 0.82 && box.mi
 const sp = slab.getAttribute("position"), sn = slab.getAttribute("normal");
 for (let i = 0; i < sp.count; i++) assert.ok(sp.getX(i) * sn.getX(i) + sp.getZ(i) * sn.getZ(i) > 0 || sn.getY(i) > 0.99, "slab faces outwards");
 assert.ok([...slab.getAttribute("uv").array].every(v => v >= 0 && v <= 1));
+
+// Rubble heaps stand on the floor, have real height, stay cheap and are each built once.
+const shapes = new Set();
+for (let kind = 0; kind < RUBBLE_KINDS; kind++) {
+  const g = rubbleGeometry(kind);
+  assert.equal(g, rubbleGeometry(kind));
+  assert.ok(SHARED.has(g));
+  for (const a of Object.values(g.attributes)) assert.ok([...a.array].every(Number.isFinite));
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox;
+  assert.ok(min.y > -0.05 && min.y < 0.01 && max.y > 0.35 && max.y < 0.9, "height " + max.y);
+  assert.ok(max.x < 1.4 && min.x > -1.4 && max.z < 1.4 && min.z > -1.4);
+  assert.ok(g.getAttribute("position").count / 3 <= 200);
+  shapes.add([...g.getAttribute("position").array].join());
+}
+assert.equal(shapes.size, RUBBLE_KINDS, "every kind looks different");
 
 // A pillar removed for a passage stays hidden even if its model loads later.
 const plain = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);

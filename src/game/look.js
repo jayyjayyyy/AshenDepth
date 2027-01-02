@@ -10,7 +10,7 @@ export const NOISE = `
     return mix(mix(lkH(i), lkH(i + vec2(1, 0)), f.x), mix(lkH(i + vec2(0, 1)), lkH(i + vec2(1, 1)), f.x), f.y); }
 `;
 
-// Stone in world space, so no two tiles look alike. Floors get damp patches that catch the light;
+// Stone in world space, so no two tiles look alike. Floors get damp patches with a soft sheen;
 // walls are darkest where they meet the floor.
 export function weather(mat, kind) {
   mat.onBeforeCompile = (s) => {
@@ -28,7 +28,7 @@ export function weather(mat, kind) {
         ${kind === "wall" ? "diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.0, 1.5, vLook.y));" : ""}
         ${kind === "floor" ? "float lkWet = smoothstep(0.54, 0.7, lkN(vLook.xz * 0.31 + 31.0) * 0.7 + lkN(vLook.xz * 1.3) * 0.3); diffuseColor.rgb *= 1.0 - lkWet * 0.28;" : ""}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-        ${kind === "floor" ? "roughnessFactor = mix(roughnessFactor, 0.22, lkWet);" : ""}`);
+        ${kind === "floor" ? "roughnessFactor = mix(roughnessFactor, 0.4, lkWet);" : ""}`);
   };
   mat.customProgramCacheKey = () => `weather-${kind}`;
   return mat;

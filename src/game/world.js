@@ -4,7 +4,7 @@ import { makeRng } from "./rng.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
-import { dress, scatterProp, loadProp, capstoneGeometry, createPropBatches } from "./props.js";
+import { dress, scatterProp, loadProp, capstoneGeometry, createPropBatches, rubbleGeometry, RUBBLE_KINDS } from "./props.js";
 import { buildWallDecor } from "./walldecor.js";
 import { groupStoneBox } from "./graphics.js";
 import { secretDoorFace } from "./secret-door.js";
@@ -298,7 +298,7 @@ export class Level {
       });
     }
 
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
+    const boneMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
     // Torches on room walls.
     for (const r of m.rooms) {
       if (r.kind === "secret") continue;
@@ -315,18 +315,20 @@ export class Level {
     }
 
     // Rubble and bones for texture.
-    const rubbleGeo = new THREE.DodecahedronGeometry(0.25, 0), rubbleSpots = [], rubbleFallback = [], boneSpots = [], boneFallback = [];
+    const boneGeo = new THREE.DodecahedronGeometry(0.25, 0), heaps = Array.from({ length: RUBBLE_KINDS }, () => []), boneSpots = [], boneFallback = [];
     for (let k = 0; k < floors.length / 25; k++) {
       const [x, y] = floors[Math.floor(rng() * floors.length)];
-      const r = new THREE.Mesh(rubbleGeo, rubbleMat);
-      r.position.set(x * TILE + 0.3 + rng() * 1.4, 0.05, y * TILE + 0.3 + rng() * 1.4);
-      r.scale.setScalar(0.5 + rng()); r.rotation.set(rng() * 3, rng() * 3, 0);
-      this.group.add(r);
-      const spot = { x: r.position.x, z: r.position.z, r: r.rotation.y, s: r.scale.x * 0.65 };
-      if (k % 5 === 0) { boneSpots.push(spot); boneFallback.push(r); }
-      else { rubbleSpots.push(spot); rubbleFallback.push(r); }
+      const px = x * TILE + 0.3 + rng() * 1.4, pz = y * TILE + 0.3 + rng() * 1.4, size = 0.5 + rng(), tip = rng() * 3, turn = rng() * 3;
+      const spot = { x: px, z: pz, r: turn, s: size * 0.65 };
+      if (k % 5) { heaps[k % RUBBLE_KINDS].push(spot); continue; }
+      const r = new THREE.Mesh(boneGeo, boneMat); // stands in until the bones load
+      r.position.set(px, 0.05, pz); r.scale.setScalar(size); r.rotation.set(tip, turn, 0);
+      this.group.add(r); boneSpots.push(spot); boneFallback.push(r);
     }
-    scatterProp(this.group, "dungeon_rubble", rubbleSpots, rubbleFallback);
+    const heapMat = new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, vertexColors: true, roughness: 0.95 });
+    heaps.forEach((spots, kind) => {
+      if (spots.length) for (const b of createPropBatches(new THREE.Mesh(rubbleGeometry(kind), heapMat), spots)) this.group.add(b);
+    });
     scatterProp(this.group, "bone_scatter", boneSpots, boneFallback);
 
     // Moss, ivy, hanging strands, damp streaks, mushrooms and cobwebs on the walls.
