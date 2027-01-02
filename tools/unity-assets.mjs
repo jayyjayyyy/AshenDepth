@@ -3,6 +3,7 @@
 // Unity can't read WebP or run the web's code, so a browser does the work once. Nothing it writes goes in git.
 //
 //   npm run unity:assets [only some models, e.g. player_mage goblin]
+import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile, cp, rm } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "@playwright/test";
@@ -35,6 +36,7 @@ try {
     for (const [from, to] of [["public/icons", "icons"], ["public/heroes", "heroes"], ["public/fx", "fx"]])
       for (const f of (await readdir(from)).filter((n) => n.endsWith(".webp"))) await put(`${to}/${f.slice(0, -5)}.png`, await sharp(path.join(from, f)).png().toBuffer());
     await cp("public/icon-512.png", `${out}/icon.png`);
+    if (!existsSync("public/title-art.webp")) await import("./generate-key-art.mjs"); // made by the web build, not kept in git
     await put("title.png", await sharp("public/title-art.webp").png().toBuffer());
   }
   console.log(`unity-assets: ${(await readdir(out, { recursive: true })).filter((f) => path.extname(f)).length} files in ${out}`);
