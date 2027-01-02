@@ -283,4 +283,4 @@ The folder `unity/` holds the game rewritten for Unity 6.7 (6000.7.0f1). The web
 
 **Android app from GitHub:** make a free Unity account, sign in once and accept its terms, then add the repository secrets `UNITY_EMAIL` and `UNITY_PASSWORD` (Settings > Secrets and variables > Actions). Run the **Unity** workflow from the Actions tab; the APK is on the run's page. It installs beside the web version, with its own saves.
 
-Not in the Unity version yet: secret vaults, Mythic Sanctums, lore notes, the trader turning into other demons, the bestiary, dropped embers after a death, backup codes, controllers, cloth and weapon trails.
+Still different from the web version: its backup codes and saves can't be read by the Unity one, and cloth uses one stiffness for everyone. Controllers are mapped for Android only.
