@@ -45,7 +45,7 @@ public class Fx {
   // A soft dark patch on the floor, one metre across. It stays down when its owner leaps, so you see where they'll land.
   static Mesh patch;
   public static Transform Shadow() {
-    if (!shade) { shade = Make(10, Soft); shade.color = new Color(0, 0, 0, .6f); shade.renderQueue--; } // under the rings and warnings
+    if (!shade) { shade = Make(10, Soft); shade.color = new Color(0, 0, 0, .95f); shade.renderQueue--; } // under the rings and warnings
     if (!patch) patch = new Mesh { vertices = new Vector3[] { new(-.5f, 0, -.5f), new(.5f, 0, -.5f), new(-.5f, 0, .5f), new(.5f, 0, .5f) }, colors = Enumerable.Repeat(Color.white, 4).ToArray(), uv = new Vector2[] { new(0, 0), new(1, 0), new(0, 1), new(1, 1) }, triangles = new[] { 0, 2, 1, 1, 2, 3 } };
     var go = new GameObject("shadow"); go.AddComponent<MeshFilter>().sharedMesh = patch; go.AddComponent<MeshRenderer>().sharedMaterial = shade; return go.transform;
   }

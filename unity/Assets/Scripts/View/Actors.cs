@@ -52,7 +52,7 @@ public class Actor {
   // near: on the screen or just off it. Everyone else on the floor keeps their place but isn't posed or drawn; that's most of them.
   public void Show(Body b, float dt, bool near = true) {
     if (near != seen) { seen = near; foreach (var s in skins) s.enabled = near; }
-    shadow.gameObject.SetActive(near && b.fade > 0.6); shadow.position = Space3.At(b.pos, 0.03); shadow.localScale = Vector3.one * (float)(b.r * 3.4);
+    shadow.gameObject.SetActive(near && b.fade > 0.6); shadow.position = Space3.At(b.pos, 0.03); shadow.localScale = Vector3.one * (float)(b.r * 5);
     bool down = b is Enemy { down: > 0 };
     var turn = Space3.Face(b.yaw); if (down) turn *= Quaternion.Euler(-80, 0, 0);
     go.transform.SetPositionAndRotation(Space3.At(b.pos, b.lift), Quaternion.Slerp(go.transform.rotation, turn, 1 - Mathf.Exp(-14 * dt)));

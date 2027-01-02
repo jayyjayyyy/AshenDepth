@@ -81,7 +81,7 @@ public class Menus : VisualElement {
     }
     Text(p, "Abilities", "sub"); var all = Box(p, "wrap"); Card(all, null, c.passive.name, c.passive.desc, null); foreach (var id in c.abilities.Prepend(c.basic)) Skill(all, id, null);
   }
-  Button Skill(VisualElement to, string id, Action act, bool sel = false) { var a = Data.Abilities[id]; return Card(to, "icons/" + id, a.name + (a.mp > 0 ? $" · {a.mp} MP" : ""), a.desc, act, sel: sel); }
+  Button Skill(VisualElement to, string id, Action act, bool sel = false) { var a = Data.Abilities[id]; return Card(to, "icons/" + id, a.name + (a.mp > 0 ? $"\u00a0·\u00a0{a.mp}\u00a0MP" : ""), a.desc, act, sel: sel); }
 
   // ---------- pause ----------
   public void Pause(string to = null) {
@@ -95,7 +95,7 @@ public class Menus : VisualElement {
     var rest = Rules.Available(H).Where(a => !H.slots.Contains(a)).ToList(); if (rest.Count > 0) { Text(p, "Put in the chosen place", "sub"); var r = Box(p, "wrap"); foreach (var id in rest) Skill(r, id, () => { Rules.EquipAbility(H, slot, id); Pause(); }); }
     foreach (var path in H.Class.tree.GroupBy(n => n.legendary ? -1 : n.branch).OrderBy(g => g.Key < 0 ? 99 : g.Key)) {
       Text(p, path.Key < 0 ? "Legendary" : H.Class.branches[(int)path.Key].name, "sub"); var row = Box(p, "wrap");
-      foreach (var n in path) { int rank = H.ranks.TryGetValue(n.id, out int v) ? v : 0; var why = Rules.WhyNot(H, n); Card(row, n.unlock != null ? "icons/" + n.unlock : null, $"{n.name} · {rank}/{n.maxRank}", n.desc + (why == null ? $"\nTap to learn{(n.cost > 1 ? $" ({n.cost} points)" : "")}" : why is "Maxed" or "No skill points" ? "" : $"\n{why}"), () => { if (Rules.Learn(H, n.id)) G.Sound("level_up"); Pause(); }, why == null || rank > 0, rank > 0); }
+      foreach (var n in path) { int rank = H.ranks.TryGetValue(n.id, out int v) ? v : 0; var why = Rules.WhyNot(H, n); Card(row, n.unlock != null ? "icons/" + n.unlock : null, $"{n.name}\u00a0·\u00a0{rank}/{n.maxRank}", n.desc + (why == null ? $"\nTap to learn{(n.cost > 1 ? $" ({n.cost} points)" : "")}" : why is "Maxed" or "No skill points" ? "" : $"\n{why}"), () => { if (Rules.Learn(H, n.id)) G.Sound("level_up"); Pause(); }, why == null || rank > 0, rank > 0); }
     }
   }
   string About(Item it) {
