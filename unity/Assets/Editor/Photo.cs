@@ -36,19 +36,19 @@ public static class Photo {
     Sheets(boot); Resources.Load<PanelSettings>("Panel").targetTexture = null; EditorApplication.Exit(0);
   }
 
-  // Every model in the middle of its moves, a row each: standing, running twice, walking, both attacks, a slam, swinging on the run, hit, falling, down.
+  // Every model in the middle of its moves, a row each: standing, running twice, walking, both attacks, a slam, swinging on the run, hit, falling, down, charging, summoning.
   static void Sheets(Boot boot) {
     const int Cell = 150, Rows = 16; const float Dt = 1 / 30f; boot.Leave(); var cam = new GameObject("Sheet").AddComponent<Camera>(); cam.orthographic = true; cam.orthographicSize = 1.5f; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.2f, .2f, .24f); cam.nearClipPlane = 0.1f; cam.farClipPlane = 15; RenderSettings.fog = false; RenderSettings.ambientLight = new Color(.5f, .5f, .55f);
     var sun = new GameObject("Sun").AddComponent<Light>(); sun.type = LightType.Directional; sun.intensity = 1.6f; sun.transform.rotation = Quaternion.Euler(35, 30, 0);
-    string[] acts = { "stand", "run", "run", "walk", "attack", "attack_alt", "slam", "both", "hit", "fall", "dead" }; var names = Directory.GetFiles("Assets/Resources/web/models", "*.gltf").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n).ToArray(); var strip = new RenderTexture(Cell * acts.Length, Cell, 24); cam.targetTexture = strip; cam.aspect = acts.Length;
+    string[] acts = { "stand", "run", "run", "walk", "attack", "attack_alt", "slam", "both", "hit", "fall", "dead", "charge", "call" }; var names = Directory.GetFiles("Assets/Resources/web/models", "*.gltf").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n).ToArray(); var strip = new RenderTexture(Cell * acts.Length, Cell, 24); cam.targetTexture = strip; cam.aspect = acts.Length;
     for (int page = 0; page * Rows < names.Length; page++) {
       var rows = names.Skip(page * Rows).Take(Rows).ToArray(); var sheet = new Texture2D(strip.width, rows.Length * Cell, TextureFormat.RGB24, false); Debug.Log($"Sheet {page}: {string.Join(", ", rows)}");
       for (int r = 0; r < rows.Length; r++) {
         double far = (page * Rows + r + 1) * 60; cam.transform.SetPositionAndRotation(Space3.At(new V(0, far + 6), 2.2), Quaternion.Euler(12, 0, 0));
         for (int c = 0; c < acts.Length; c++) {
-          var spot = new V((c - (acts.Length - 1) / 2.0) * 3, far); string act = acts[c]; bool moves = act is "run" or "walk" or "both"; double v = act == "walk" ? 1.6 : 4.6; int n = act is "attack" or "attack_alt" or "slam" ? 10 : 24 + c * 2;
+          var spot = new V((c - (acts.Length - 1) / 2.0) * 3, far); string act = acts[c]; bool moves = act is "run" or "walk" or "both"; double v = act == "walk" ? 1.6 : 4.6; int n = act is "attack" or "attack_alt" or "slam" or "charge" or "call" ? 10 : 24 + c * 2;
           var b = new Enemy { model = rows[r], height = 1.6, r = 0.5, yaw = 0.6, moving = moves, blow = new V(1, 0), pos = spot }; var way = new V(Math.Sin(0.6), Math.Cos(0.6)); var a = new Actor(b);
-          for (int i = 0; i < n; i++) { if (moves) b.pos = spot - way * (v * Dt * (n - 1 - i)); if (i == 0 && act is ("attack" or "attack_alt" or "slam")) b.Swing(act, 0.3); if (act == "both" && i == n - 10) b.Swing("attack", 0.3); if (act == "hit" && i == n - 4 || act is ("fall" or "dead") && i == n - 1) b.Flash(0xffffff); a.Show(b, Dt); }
+          for (int i = 0; i < n; i++) { if (moves) b.pos = spot - way * (v * Dt * (n - 1 - i)); if (i == 0 && act is ("attack" or "attack_alt" or "slam" or "charge" or "call")) b.Swing(act, 0.3); if (act == "both" && i == n - 10) b.Swing("attack", 0.3); if (act == "hit" && i == n - 4 || act is ("fall" or "dead") && i == n - 1) b.Flash(0xffffff); a.Show(b, Dt); }
           for (int i = 0; i < (act == "fall" ? 9 : act == "dead" ? 30 : 0); i++) a.Die(Dt);
         }
         cam.Render(); RenderTexture.active = strip; sheet.ReadPixels(new Rect(0, 0, strip.width, Cell), 0, (rows.Length - 1 - r) * Cell); RenderTexture.active = null;
