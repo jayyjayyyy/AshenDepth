@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FLOOR } from "../world/dungeon.js";
 import { makeRng } from "./rng.js";
+import { THEMES } from "./runmods.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
@@ -222,6 +223,8 @@ export class Level {
     // Walls: cut-stone faces, dark capstones on top (what the overhead camera mostly sees).
     const faceMat = weather(new THREE.MeshStandardMaterial({ map: tex.wall.map, normalMap: tex.wall.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92 }), "wall");
     const capMat = weather(new THREE.MeshStandardMaterial({ map: tex.cap.map, normalMap: tex.cap.normalMap, roughness: 0.95 }), "cap");
+    const theme = THEMES[m.theme];
+    if (theme) for (const mat of [floorMat, faceMat, capMat]) mat.color.setHex(theme.stone);
     const wallGeo = groupStoneBox(new THREE.BoxGeometry(TILE, 3.2, TILE));
     const wallMesh = new THREE.InstancedMesh(wallGeo, [faceMat, capMat], walls.length);
     walls.forEach(([x, y], k) => {

@@ -3,7 +3,7 @@ import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
 import { xpToNext, legendarySkill } from "../game/progression.js";
-import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
+import { CURSES, THEMES, KINDLINGS, activeKindle } from "../game/runmods.js";
 import { streakAlive, streakMult, STREAK_WINDOW } from "../game/streak.js";
 import { abilityIcon, potionIcon } from "./icons.js";
 import { paintDial, dialSize } from "./dials.js";
@@ -205,7 +205,8 @@ export class Hud {
       this.bar("#hud-streak-bar", (stk.expiresAt - game.time) / STREAK_WINDOW);
     }
     const C = CURSES[game.curse], k = activeKindle(ch);
-    const mods = `${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
+    const T = THEMES[game.theme];
+    const mods = `${T ? `<span class="theme" title="${T.desc}">${T.icon} ${T.name}</span>` : ""}${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
     const modsEl = this.el$("#hud-mods");
     this.put(modsEl, "html", mods, (h) => { modsEl.innerHTML = h; modsEl.classList.toggle("hidden", !h); });
     const vig = this.el$("#vignette");

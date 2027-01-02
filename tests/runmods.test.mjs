@@ -1,9 +1,10 @@
-import { SOUL_BOONS, absorbSoul, grantTriumph, activeTriumph, breakdownSouls, breakDown, bindLostSouls, boonText, MAX_BOON_STACKS, CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest } from "../src/game/runmods.js";
+import { SOUL_BOONS, absorbSoul, grantTriumph, activeTriumph, breakdownSouls, breakDown, bindLostSouls, boonText, MAX_BOON_STACKS, CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest, RUSH, RUN_RULES, THEMES, rollTheme } from "../src/game/runmods.js";
+import { RELIC_IDS } from "../src/data/relics.js";
 import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { CLASS_STRENGTHS, canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, LOOT_RATE, GEAR_DROP_RATE, LEGENDARY_RATE, mobDropChance, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
+import { MAIN_STAT, traderStock, CLASS_STRENGTHS, canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, LOOT_RATE, GEAR_DROP_RATE, LEGENDARY_RATE, mobDropChance, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
 import { bossDepth, BOSS_HP_MULT } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -105,7 +106,7 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(mythicEmbers(it) > 300, "mythic sells for embers");
   check(statText({ atk: 5, def: -3 }).includes("−3 DEF"), "negative stats shown with a minus");
   check(Math.abs(mythicChance("boss", 1) - 0.033 * 0.75 * LOOT_RATE) < 1e-12 && Math.abs(mythicChance("boss", 30) - 0.09 * LOOT_RATE) < 1e-12, "mythic boss odds are 75% of the old curve, times the loot rate");
-  check(LOOT_RATE === 0.97 && GEAR_DROP_RATE === 0.85 && Math.abs(mobDropChance(10) - 0.09 * 0.97 * 0.85) < 1e-12 && Math.abs(mobDropChance(40) - 0.16 * 0.97 * 0.85) < 1e-12, "regular gear drops are 3% rarer, then 15% rarer");
+  check(LOOT_RATE === 0.97 && Math.abs(mobDropChance(10) - 0.09 * 0.97 * 0.85 * 0.75) < 1e-12 && Math.abs(mobDropChance(40) - 0.16 * 0.97 * 0.85 * 0.75) < 1e-12, "regular gear drops are 3%, 15%, then 25% rarer");
   check(mythicChance("boss", 30) > mythicChance("boss", 1) && mythicChance("boss", 40) === mythicChance("boss", 30), "mythic boss odds still rise, then cap");
   check(Math.abs(mythicChance("golden", 8) - 0.0375 * LOOT_RATE) < 1e-12 && Math.abs(mythicChance("hunter", 8) - 0.06 * LOOT_RATE) < 1e-12 && mythicChance("mob", 5) === 0, "golden and hunter mythic odds, none from mobs");
   check(!(rarityOdds(10, "boss").mythic > 0), "mythic never rolls from normal loot");
@@ -158,7 +159,8 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(!canAscend(makeMythic(makeRng(1), 3)), "mythic can't ascend");
 }
 
-// Legendary weight is 75% of the old loot tables; the cut was added to epic. Common and rare stay put.
+// Legendary weight is 75% of the old loot tables (the cut went to epic), then legendary is halved and epic
+// loses a quarter, both to rare. Common stays put.
 {
   const OLD = {
     mob:   { shallow: { common: 70, rare: 26, epic: 3.5, legendary: 0.5 }, deep: { common: 22, rare: 44, epic: 26, legendary: 8 } },
@@ -172,20 +174,50 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
     const t = OLD[source], o = rarityOdds(floor, source);
     const blend = (r) => t.shallow[r] + (t.deep[r] - t.shallow[r]) * k;
     const leg = blend("legendary") * 0.75 * LEGENDARY_RATE;
-    check(near(o.common, blend("common")) && near(o.rare, blend("rare")), `${source} f${floor}: common and rare unchanged`);
-    check(LEGENDARY_RATE === 0.97 && near(o.legendary, leg) && near(o.epic, blend("epic") + blend("legendary") * (1 - 0.75 * LEGENDARY_RATE)), `${source} f${floor}: legendary cut 25% then 3% more, added to epic`);
+    check(near(o.common, blend("common")), `${source} f${floor}: common unchanged`);
+    check(LEGENDARY_RATE === 0.5 && near(o.legendary, leg) && near(o.epic, (blend("epic") + blend("legendary") * 0.25) * 0.75), `${source} f${floor}: legendary halved, epic cut by a quarter`);
     check(near(o.common + o.rare + o.epic + o.legendary, 100) && !(o.mythic > 0), `${source} f${floor}: weights still sum to 100`);
   }
   const rng = makeRng(3);
   const counts = { common: 0, rare: 0, epic: 0, legendary: 0, mythic: 0 };
   const N = 80000;
   for (let i = 0; i < N; i++) counts[rollRarity(rng, 25, "boss")]++;
-  check(Math.abs(counts.legendary / N - 0.3 * 0.97) < 0.008 && counts.mythic === 0, `deep boss legendary ~30% (${(counts.legendary / N * 100).toFixed(2)}%)`);
-  check(Math.abs(GOLDEN_LEGENDARY_CHANCE - 0.225 * 0.97) < 1e-12 && Math.abs(SHADY_LEGENDARY_CHANCE - 0.2625) < 1e-12, "golden and Ashmonger legendary chances");
+  check(Math.abs(counts.legendary / N - 0.3 * 0.5) < 0.008 && counts.mythic === 0, `deep boss legendary ~15% (${(counts.legendary / N * 100).toFixed(2)}%)`);
+  check(Math.abs(GOLDEN_LEGENDARY_CHANCE - 0.225 * 0.5) < 1e-12 && Math.abs(SHADY_LEGENDARY_CHANCE - 0.2625) < 1e-12, "golden and Ashmonger legendary chances");
   let leg = 0, epic = 0, shop = 0;
   const shopRng = makeRng(4);
   for (let i = 0; i < 4000; i++) for (const it of shadyStock(shopRng, 12, "knight")) { shop++; if (it.rarity === "legendary") leg++; else if (it.rarity === "epic") epic++; }
   check(leg + epic === shop && Math.abs(leg / shop - SHADY_LEGENDARY_CHANCE) < 0.02, `Ashmonger legendary ~26.25% (${(leg / shop * 100).toFixed(2)}%)`);
+}
+
+// ---------------- gear that fits the hero, run rules, themed floors, Boss Rush ----------------
+{
+  const avg = (cls, slot, stat) => { const r = makeRng(5); let t = 0; for (let i = 0; i < 400; i++) t += mk(r, slot, "rare", 10, cls).stats[stat] || 0; return t / 400; };
+  for (const cls of CLASS_ORDER) for (const slot of ["weapon", "armor"]) {
+    const it = mk(makeRng(9), slot, "common", 10, cls);
+    check(it.stats[MAIN_STAT[cls]] > 0 && it.stats[slot === "weapon" ? "atk" : "def"] > 0, `${cls} ${slot} has its main stat and a little ${slot === "weapon" ? "attack" : "defense"}`);
+  }
+  check(avg("knight", "weapon", "def") > avg("knight", "weapon", "atk") * 1.5, "a knight's weapon is mostly defense");
+  check(mk(makeRng(2), "accessory", "common", 10, "knight").stats.crit < mk(makeRng(2), "weapon", "common", 10, "samurai").stats.crit, "accessories give less than weapons");
+  const count = { epic: 0, legendary: 0, n: 0 }, r = makeRng(6);
+  for (let i = 0; i < 4000; i++) for (const it of traderStock(r, 10)) { count.n++; if (it.rarity in count) count[it.rarity]++; }
+  check(count.epic / count.n < 0.035 && count.legendary > 0 && count.legendary / count.n < 0.01, "the merchant rarely sells epic or legendary gear");
+
+  const ch = newCharacter("knight"), base = computeStats(ch);
+  ch.rules = ["glass"];
+  check(Math.abs(computeStats(ch).atk / base.atk - 1.5) < 0.01 && computeStats(ch).mods.dmgTaken === 1.5, "Glass Cannon");
+  ch.rules = Object.keys(RUN_RULES); ch.relics = RELIC_IDS;
+  check(Object.values(computeStats(ch)).every((v) => typeof v === "object" || Number.isFinite(v)), "every rule and relic at once gives real numbers");
+  ch.rules = []; ch.relics = ["giants_heart"];
+  check(Math.abs(computeStats(ch).hp / base.hp - 1.2) < 0.01 && RELIC_IDS.length === 25, "Giant's Heart; 25 relics in all");
+
+  check(!rollTheme(1, 2) && !rollTheme(1, 5, true) && rollTheme(7, 9) === rollTheme(7, 9), "no theme on floors 1-2 or rest floors; same seed, same theme");
+  const themes = new Set(Array.from({ length: 200 }, (_, i) => rollTheme(i, 8)));
+  check(themes.size === Object.keys(THEMES).length + 1, "every theme turns up, and plain floors too");
+  const store = { v: {}, get() { return this.v; }, set(v) { this.v = v; } };
+  recordDaily(RUSH, { floor: 9, bossKills: 8, kills: 8 }, "mage", store);
+  for (let d = 10; d < 30; d++) recordDaily(`2027-01-${d}`, { floor: 1 }, "mage", store);
+  check(dailyBest(RUSH, store)?.floor === 9, "the Boss Rush best outlives old dailies");
 }
 
 // ---------------- soul boons, Triumph, lost souls ----------------

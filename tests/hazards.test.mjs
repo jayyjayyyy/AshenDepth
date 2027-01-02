@@ -44,6 +44,15 @@ for (let floor = 1; floor <= 24; floor++) {
     for (const p of plan.puzzles) if (!seen[p.chest.y * map.w + p.chest.x]) fail("unreachable chest");
   }
 }
+// Themed floors add their hazard without sharing a tile, and nothing sits on the shrine.
+for (const theme of ["flooded", "forge"]) for (let seed = 1; seed <= 150; seed++) {
+  const map = generateFloor(8, seed * 7919), plan = planHazards(map, 8, seed, theme), plain = planHazards(generateFloor(8, seed * 7919), 8, seed);
+  const spots = plan.hazards.flatMap((h) => h.type === "pool" ? [h] : h.vents || h.tiles || []).map((t) => `${t.x},${t.y}`);
+  if (new Set(spots).size !== spots.length) fail(`${theme}: two hazards on one tile (seed ${seed})`);
+  if (plan.hazards.length <= plain.hazards.length) fail(`${theme}: no themed hazards (seed ${seed})`);
+  const s = map.shrineRoom;
+  if (s && plan.puzzles.some((p) => Math.abs(p.chest.x - s.cx) <= 1 && Math.abs(p.chest.y - s.cy) <= 1)) fail(`chest on the shrine (seed ${seed})`);
+}
 const rest = planHazards(generateFloor(5, 1), 5, 1);
 if (rest.hazards.length || rest.puzzles.length) fail("traps on a rest floor");
 console.log(`hazards: all checks passed (${floors} floors, ${puzzles} puzzles, ${hazards} hazards: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(", ")})`);

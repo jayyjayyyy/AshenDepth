@@ -24,6 +24,7 @@ export const SPELLS = {
   explosive_arrow: "fire", frost_arrow: "frost", starfall_barrage: "holy",
   grand_finale: "fire",
   death_grip: "death", death_coil: "death", blood_boil: "blood", remorseless_winter: "frost", corpse_explosion: "death", lichs_dominion: "death",
+  soul_bolt: "death", bone_prison: "death", grave_blight: "venom", life_siphon: "blood", wailing_spirits: "death", bone_titan: "death",
 };
 
 const MAX_LIVE = 700, MAX_DRAWN = 1200;

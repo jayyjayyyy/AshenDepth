@@ -59,3 +59,29 @@ for (const hit of [true, false]) {
   assert.ok(map.sanctum.outer.tiles.every((i) => !lv.isHidden(i)) && map.sanctum.inner.tiles.every((i) => lv.isHidden(i)));
 }
 console.log("run rules tests passed");
+
+// Killing frost: freezes you only if you are still in the ring, and the boots ignore it. Water slows.
+{
+  const { Hazards } = await import("../src/game/hazards.js");
+  for (const [stay, relic, frozen] of [[true, null, true], [false, null, false], [true, "pilgrims_boots", false]]) {
+    const player = { pos: new THREE.Vector3(), r: 0.5, avatar: { flash() {} } };
+    const game = { player, enemies: [], hasRelic: (id) => id === relic, fx: { telegraph() {}, ring() {}, sparks() {} }, ui: { floater() {} } };
+    const hz = Object.assign(Object.create(Hazards.prototype), { game }), tr = { t: 0 };
+    hz.update_frost(tr, 0.01, player);
+    if (!stay) player.pos.x = 5;
+    hz.update_frost(tr, 2, player);
+    assert.equal(player.frozenT > 0, frozen, `stay ${stay}, relic ${relic}`);
+    player.pos.set(0, 0, 0);
+    hz.update_pool({ pos: new THREE.Vector3(), r: 2 }, 0.01, player);
+    assert.equal(player.slowT > 0, !relic);
+  }
+}
+
+// Boss Rush starts you on open floor in the boss's doorway, whatever the layout.
+for (let seed = 1; seed <= 300; seed++) for (const n of [1, 7, 16]) {
+  const m = generateFloor(n, seed), g = m.gates[m.gates.length >> 1], b = m.bossRoom;
+  assert.equal(m.tiles[g.y * m.w + g.x], 1);
+  const beside = (g.x >= b.x && g.x < b.x + b.w) || (g.y >= b.y && g.y < b.y + b.h);
+  assert.ok(beside, `floor ${n} seed ${seed}: in a corner, not the doorway`);
+}
+console.log("themed floors and Boss Rush: passed");

@@ -11,6 +11,21 @@ export const RELICS = {
   wraith_cloak: { name: "Wraith Cloak", icon: "👻", desc: "After you're hit, you can't be hurt for 0.8s (every 6s)." },
   bone_charm: { name: "Bone Charm", icon: "🦴", desc: "Kills have a 12% chance to heal you for 5%." },
   phoenix_ash: { name: "Phoenix Ash", icon: "🐦", desc: "Once per floor, a killing blow leaves you at 30% health." },
+  // `mods` are stat changes, same keys as shrine pacts (see shrines.js and progression.js charMods).
+  giants_heart: { name: "Giant's Heart", icon: "🫀", desc: "+20% max health.", mods: { hpMul: 1.2 } },
+  war_whetstone: { name: "War Whetstone", icon: "🗡", desc: "+12% attack.", mods: { atkMul: 1.12 } },
+  tower_shard: { name: "Tower Shard", icon: "🏰", desc: "+25% defense.", mods: { defMul: 1.25 } },
+  moon_well: { name: "Moon Well", icon: "🌙", desc: "+30% max MP.", mods: { mpMul: 1.3 } },
+  sages_knot: { name: "Sage's Knot", icon: "🪢", desc: "Abilities cost 20% less MP.", mods: { mpCost: 0.8 } },
+  misers_coin: { name: "Miser's Coin", icon: "🪙", desc: "+40% gold from enemies.", mods: { goldMul: 1.4 } },
+  alchemist_vial: { name: "Alchemist's Vial", icon: "⚗", desc: "Potions restore 30% more.", mods: { potionMul: 1.3 } },
+  duelists_pin: { name: "Duelist's Pin", icon: "📌", desc: "Critical hits deal 35% more damage.", mods: { critBonus: 0.35 } },
+  thorn_idol: { name: "Thorn Idol", icon: "🌵", desc: "Sends 20% of the damage you take back at the attacker.", mods: { reflect: 0.2 } },
+  leech_ring: { name: "Leech Ring", icon: "💍", desc: "Heal 2% of the damage you deal.", mods: { drain: 0.02 } },
+  grave_bell: { name: "Grave Bell", icon: "🔔", desc: "Your summons have 25% more health and damage." },
+  frost_fang: { name: "Frost Fang", icon: "🧊", desc: "Critical hits slow enemies for 1.5s." },
+  soul_lantern: { name: "Soul Lantern", icon: "🏮", desc: "Kills restore 4% of your max MP." },
+  pilgrims_boots: { name: "Pilgrim's Boots", icon: "🥾", desc: "Deep water, burning ground and killing frost can't touch you." },
 };
 export const RELIC_IDS = Object.keys(RELICS);
 

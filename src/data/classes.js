@@ -90,7 +90,7 @@ export const CLASSES = {
   },
   deathknight: {
     name: "Death Knight", color: 0x1e2a3a, accent: 0x6ad8ff,
-    blurb: "Armored necromancer. Drains life, drags enemies in, raises the dead.",
+    blurb: "Armored champion of the grave. Drains life, drags enemies in, raises the dead.",
     base: { hp: 115, mp: 70, atk: 13, def: 5, crit: 8, speed: 5.3 },
     basic: "runeblade_strike", abilities: ["death_grip", "blood_boil", "bone_armor"],
     branches: [
@@ -118,9 +118,24 @@ export const CLASSES = {
     ],
     legendary: "call_of_the_wild",
   },
+  necromancer: {
+    name: "Necromancer", color: 0x1c3a2a, accent: 0x5aff9a,
+    blurb: "Commands the dead. Deep mana and heavy wards, but slow, and weak on his own.",
+    base: { hp: 120, mp: 135, atk: 10, def: 9, crit: 4, speed: 4.9 },
+    basic: "soul_bolt", abilities: ["raise_skeletons", "bone_spear", "spirit_shield"],
+    branches: [
+      { name: "Legion", stat: "mp", upgrade: "raise_skeletons", unlock: "dark_pact" },
+      { name: "Ossuary", stat: "def", upgrade: "bone_spear", unlock: "bone_prison" },
+      { name: "Spirits", stat: "hp", upgrade: "spirit_shield", unlock: "wailing_spirits" },
+      { name: "Reaping", stat: "atk", upgrade: "soul_bolt", unlock: "soul_harvest" },
+      { name: "Blight", stat: "cdr", upgrade: "bone_spear", unlock: "grave_blight" },
+      { name: "Leeching", stat: "lifesteal", upgrade: "raise_skeletons", unlock: "life_siphon" },
+    ],
+    legendary: "bone_titan",
+  },
 };
 
-export const CLASS_ORDER = ["samurai", "mage", "knight", "deathknight", "archer", "jester", "ranger"];
+export const CLASS_ORDER = ["samurai", "mage", "knight", "deathknight", "necromancer", "archer", "jester", "ranger"];
 
 // Each class's built-in passive, shown on the hero screen.
 export const PASSIVES = {
@@ -195,6 +210,8 @@ const TALENT_NAMES = {
     atk: ["Cruel Joke", "Standing Ovation"], lifesteal: ["Grinning Leech", "Feast of Fools"], cdr: ["Quick Gags", "Punchline"] },
   deathknight: { hp: ["Dark Vitality", "Undying Will"], crit: ["Runic Edge", "Soul Feast"], def: ["Bone Spikes", "Frozen Bulwark"],
     atk: ["Killing Frost", "Frozen Fury"], lifesteal: ["Grave Thirst", "Corpse Feast"], cdr: ["Rune Flow", "Pestilence"] },
+  necromancer: { mp: ["Grave Well", "Echoing Dead"], def: ["Bone Thorns", "Ossein Ward"], hp: ["Borrowed Life", "Refuse the Grave"],
+    atk: ["Reap the Weak", "Death March"], lifesteal: ["Hungry Dead", "Feast of Souls"], cdr: ["Quick Rites", "Dark Crescendo"] },
   ranger: { hp: ["Forager", "Wild Resilience"], def: ["Thorned Hide", "Ironbark"], speed: ["Light Feet", "Hunt's Rhythm"],
     atk: ["Go for the Throat", "Bloodlust"], lifesteal: ["Bramble Leech", "Thorn Feast"], cdr: ["Pack Tactics", "Alpha's Call"] },
 };

@@ -1,5 +1,6 @@
 import { CLASSES, skillTree, STAT_CAP, LEGENDARY_IDS } from "../data/classes.js";
-import { KINDLINGS, activeKindle, soulBuffs } from "./runmods.js";
+import { RELICS } from "../data/relics.js";
+import { RUN_RULES, KINDLINGS, activeKindle, soulBuffs } from "./runmods.js";
 import { canEquip } from "../data/items.js";
 import { difficulty } from "../data/difficulty.js";
 import { SHRINES } from "../data/shrines.js";
@@ -63,11 +64,11 @@ export function newRunStats() {
   return { time: 0, dmgDealt: 0, dmgTaken: 0, biggestHit: 0, kills: 0, minis: 0, bosses: 0, gold: 0, embers: 0, secrets: 0, shrines: 0, trials: 0, potions: 0, bestStreak: 0, killer: null };
 }
 
-// Every special modifier on the character: shrine pacts and gear set bonuses, merged.
+// Every special modifier on the character: shrine pacts, relics, run rules and gear set bonuses, merged.
 // Multipliers (…Mul, dmgTaken, mpCost) multiply; everything else adds; noRegen is an "or".
 export function charMods(st) {
   const out = { hpMul: 1, mpMul: 1, atkMul: 1, defMul: 1, speedMul: 1, crit: 0, emberMul: 1, goldMul: 1, potionMul: 1, dmgTaken: 1, cdMul: 1, mpCost: 1, drain: 0, reflect: 0, critBonus: 0, noRegen: false };
-  const list = [...(st.pacts || []).map((id) => SHRINES[id]?.mods).filter(Boolean), ...setMods(st.equipment)];
+  const list = [...(st.pacts || []).map((id) => SHRINES[id]?.mods), ...(st.relics || []).map((id) => RELICS[id]?.mods), ...(st.rules || []).map((id) => RUN_RULES[id]?.mods), ...setMods(st.equipment)].filter(Boolean);
   for (const m of list) for (const [k, v] of Object.entries(m)) {
     if (k === "noRegen") out.noRegen ||= v;
     else if (k.endsWith("Mul") || k === "dmgTaken" || k === "mpCost") out[k] *= v;
