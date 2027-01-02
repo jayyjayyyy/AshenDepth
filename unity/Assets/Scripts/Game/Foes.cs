@@ -157,7 +157,12 @@ public partial class Game {
   }
   void Fuse(Enemy e) { e.state = "fuse"; e.t = e.def.fuse; Warn(e.pos, e.def.blast, e.def.fuse, 0xff6a1a); Sound("fuse", e.pos); }
   void Bolt(Enemy e, V dir, double speed, double range, double k, double size, uint color, string look, double slow = 0) => Shoot(new Shot { pos = e.pos, dir = dir, speed = speed, left = range, dmg = e.atk * k, r = size, color = color, from = e, look = look, slow = slow });
-  void Slam(Enemy e, double r, double k) { Ring(e.pos, r, 0xffa060, 0.45); Sparks(e.pos, 0xc8a070, 20); Shake(0.3); Sound("slam", e.pos); if (e.pos.To(p.pos) < r + p.r) Hurt(e.atk * k, e); HurtAllies(e.pos, r, e.atk * k); }
+  void Slam(Enemy e, double r, double k) {
+    Ring(e.pos, r, 0xffa060, 0.45); Sparks(e.pos, 0xc8a070, e.big ? 45 : 20); Shake(e.big ? 0.5 : 0.3); Sound("slam", e.pos); if (e.pos.To(p.pos) < r + p.r) Hurt(e.atk * k, e); HurtAllies(e.pos, r, e.atk * k);
+    if (!e.big) return; // a boss or miniboss breaks the floor: rocks fly out all around, with gaps to stand in
+    int n = !e.isBoss ? 6 : e.enraged ? 10 : 8; double first = Rand(0, 2 * Math.PI);
+    for (int i = 0; i < n; i++) { var dir = V.At(first + i * 2 * Math.PI / n); Shoot(new Shot { pos = e.pos + dir * (r * 0.45), dir = dir, speed = 7.5, left = 8, dmg = e.atk * 0.55, r = 0.38, color = 0xa08868, from = e, look = "rock" }); }
+  }
   bool Taunted(Enemy e, double dt, double speed) {
     var k = e.def; var a = e.taunt; var to = (a.pos - e.pos).Unit; bool shoots = k.ai is "archer" or "caster"; double reach = shoots ? Math.Min(k.range, 6) : k.ai == "heavy" ? k.range - 0.3 : k.ai == "bomber" ? k.range : k.range + e.r + a.r;
     if (a.pos.To(e.pos) > reach) { level.Move(ref e.pos, to * (speed * dt), e.r); return true; }

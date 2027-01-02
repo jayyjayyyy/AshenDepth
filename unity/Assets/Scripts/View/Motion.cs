@@ -41,7 +41,8 @@ public class Motion {
     if (swingHit > 0) swingT += dt;
     return Lean();
   }
-  Quaternion Lean() => facing * Quaternion.Euler(leanX * Mathf.Rad2Deg, 0, leanZ * Mathf.Rad2Deg) * (hips ? Quaternion.identity : Quaternion.Inverse(facing) * Tip(bend, 32) * facing);
+  Quaternion Lean() => facing * Quaternion.Euler(leanX * Mathf.Rad2Deg, 0, leanZ * Mathf.Rad2Deg) * (hips ? Quaternion.identity : Quaternion.Euler(Rear(), 0, 0) * Quaternion.Inverse(facing) * Tip(bend, 32) * facing);
+  float Rear() { if (swingHit <= 0 || fold <= 0) return 0; float c = Coil(0) * fold; return c < 0 ? c * 30 : c * 12; } // a beast with no spine to fold rears up, then comes down
   static Quaternion Tip(Vector3 to, float degrees) => to.sqrMagnitude < 1e-5f ? Quaternion.identity : Quaternion.AngleAxis(to.magnitude * degrees, Vector3.Cross(Vector3.up, to));
 
   public void Hit(Vector3 from, float hard) { if (from.sqrMagnitude < 1e-4f) return; push = from.normalized; bendSpeed = Vector3.ClampMagnitude(bendSpeed + push * (9 * hard), 11); }

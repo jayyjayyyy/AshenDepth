@@ -205,6 +205,8 @@ function cobweb(size, seed) {
   return tex(c);
 }
 
+// The same plants for the Unity version (tools/unity-assets.page.js).
+export const growth = () => ({ moss: getKit().mossMat, moss2: getKit().mossMat2, hang: getKit().hangMat, ivy: getKit().ivyMat });
 let kit;
 function getKit() {
   if (kit) return kit;

@@ -40,7 +40,7 @@ try {
   for (const key of Object.keys(models)) if (!only.length || only.includes(key)) await putModel(`models/${key}.gltf`, await run("model", key));
   if (!only.length) {
     for (const key of props) await putModel(`props/${key}.gltf`, await run("prop", key));
-    for (const [name, png] of Object.entries(await run("stone"))) await put(`textures/${name}.png`, Buffer.from(png, "base64"));
+    for (const [name, png] of Object.entries({ ...await run("stone"), ...await run("moss") })) await put(`textures/${name}.png`, Buffer.from(png, "base64"));
     for (const name of await run("soundNames")) await put(`sounds/${name}.wav`, Buffer.from(await run("sound", name), "base64"));
     for (const mood of ["calm", "boss", "enraged"]) await put(`music/${mood}.wav`, Buffer.from(await run("music", mood), "base64"));
     await cp("public/audio/sfx", `${out}/sounds`, { recursive: true });

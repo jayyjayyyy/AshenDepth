@@ -1,9 +1,9 @@
 // Everything that glows or marks the floor: rings, warnings, sparks, bolts and ghosts. Colour, a texture and nothing else.
 Shader "Ashen/Fx" {
-  Properties { _Color ("Color", Color) = (1,1,1,1) _MainTex ("Texture", 2D) = "white" {} [Enum(UnityEngine.Rendering.BlendMode)] _Dst ("Add (1) or cover (10)", Float) = 1 }
+  Properties { _Color ("Color", Color) = (1,1,1,1) _MainTex ("Texture", 2D) = "white" {} [Enum(UnityEngine.Rendering.BlendMode)] _Dst ("Add (1) or cover (10)", Float) = 1 [Toggle] _ZWrite ("Hides what is behind", Float) = 0 }
   SubShader {
     Tags { "Queue"="Transparent" "RenderType"="Transparent" "IgnoreProjector"="True" }
-    Blend SrcAlpha [_Dst] ZWrite Off Cull Off
+    Blend SrcAlpha [_Dst] ZWrite [_ZWrite] Cull Off
     Pass {
       HLSLPROGRAM
       #pragma vertex vert

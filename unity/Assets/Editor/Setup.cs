@@ -37,7 +37,7 @@ public static class Setup {
   }
   static VolumeProfile Look() {
     const string path = "Assets/Settings/Look.asset"; AssetDatabase.DeleteAsset(path); var p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, path);
-    var bloom = p.Add<Bloom>(true); bloom.intensity.value = 1; bloom.threshold.value = 0.95f; bloom.scatter.value = 0.72f; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.4f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.3f; grade.contrast.value = 18; grade.saturation.value = 10;
+    var bloom = p.Add<Bloom>(true); bloom.intensity.value = 1; bloom.threshold.value = 0.95f; bloom.scatter.value = 0.72f; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.46f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.05f; grade.contrast.value = 18; grade.saturation.value = 10;
     var split = p.Add<SplitToning>(true); split.shadows.value = new Color(.46f, .48f, .54f); split.highlights.value = new Color(.55f, .5f, .44f); // cold in the dark, warm by the fire
     foreach (var c in p.components) AssetDatabase.AddObjectToAsset(c, p); return p;
   }
@@ -60,13 +60,15 @@ public static class Setup {
     AssetDatabase.SaveAssets(); AssetDatabase.ImportAsset(Res + "style.uss", ImportAssetOptions.ForceUpdate); // it was read before they were there
   }
   static void Textures() {
-    foreach (var file in new[] { "floor", "wall", "cap" }) if (AssetImporter.GetAtPath($"{Res}web/textures/{file}_n.png") is TextureImporter n && n.textureType != TextureImporterType.NormalMap) { n.textureType = TextureImporterType.NormalMap; n.SaveAndReimport(); }
+    foreach (var file in new[] { "floor", "wall", "cap", "moss", "moss2", "hang", "ivy" }) if (AssetImporter.GetAtPath($"{Res}web/textures/{file}_n.png") is TextureImporter n && n.textureType != TextureImporterType.NormalMap) { n.textureType = TextureImporterType.NormalMap; n.SaveAndReimport(); }
   }
   static void Stone() {
     Directory.CreateDirectory(Res + "Stone");
-    foreach (var name in new[] { "floor", "wall", "cap" }) {
+    foreach (var name in new[] { "floor", "wall", "cap", "rock", "moss", "moss2", "hang", "ivy" }) {
+      string from = name == "rock" ? "wall" : name;
       string path = $"{Res}Stone/{name}.mat"; var m = AssetDatabase.LoadAssetAtPath<Material>(path); if (!m) AssetDatabase.CreateAsset(m = new Material(Shader.Find("Universal Render Pipeline/Lit")), path);
-      m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"{Res}web/textures/{name}.png")); m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"{Res}web/textures/{name}_n.png")); m.EnableKeyword("_NORMALMAP"); m.SetFloat("_Smoothness", 0.12f); EditorUtility.SetDirty(m);
+      m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"{Res}web/textures/{from}.png")); m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"{Res}web/textures/{from}_n.png")); m.EnableKeyword("_NORMALMAP"); m.SetFloat("_Smoothness", 0.12f);
+      if (name is "moss" or "moss2" or "hang" or "ivy") { m.SetFloat("_AlphaClip", 1); m.SetFloat("_Cutoff", name == "ivy" ? 0.5f : 0.4f); m.EnableKeyword("_ALPHATEST_ON"); m.SetOverrideTag("RenderType", "TransparentCutout"); m.renderQueue = 2450; } EditorUtility.SetDirty(m);
     }
   }
 
