@@ -6,9 +6,9 @@ using UnityEngine;
 // Plays the real game for a moment and photographs it to Build/photo-*.jpg, so a build nobody could see is noticed here
 // and not on a phone. Called by .github/workflows/unity.yml, without -quit and -nographics.
 public static class Photo {
-  public static void Take() { Setup.Prepare(); SessionState.SetBool("photo", true); EditorApplication.EnterPlaymode(); }
+  public static void Take() { Setup.Prepare(); SessionState.SetBool("photo", true); Resume(); EditorApplication.EnterPlaymode(); } // Resume runs again by itself if playing reloads the code
 
-  [InitializeOnLoadMethod] static void Resume() { if (!SessionState.GetBool("photo", false)) return; ShaderUtil.allowAsyncCompilation = false; EditorApplication.update += Step; }
+  [InitializeOnLoadMethod] static void Resume() { if (!SessionState.GetBool("photo", false)) return; ShaderUtil.allowAsyncCompilation = false; EditorApplication.update += () => { try { Step(); } catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); } }; }
 
   static readonly string[] Heroes = { "necromancer", "knight" }; static int shot, frames; static bool playing;
   static void Step() {
