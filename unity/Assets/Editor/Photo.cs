@@ -28,7 +28,7 @@ public static class Photo {
     if (!playing) { playing = true; frames = 0; if (hero != null) boot.Play(Rules.NewHero(hero)); return; }
     frames++; if (boot.game != null) boot.game.p.invuln = 9;
     if (frames == 5) then?.Invoke(boot);
-    if (frames < 60) return;
+    if (frames < 120) return; // pictures take a moment to load
     boot.eye.Render(); Color[] Read(RenderTexture from) { RenderTexture.active = from; var t = new Texture2D(Wide, High, TextureFormat.RGBA32, false); t.ReadPixels(new Rect(0, 0, Wide, High), 0, 0); RenderTexture.active = null; return t.GetPixels(); }
     var under = Read(world); var over = Read(ui); var pic = new Texture2D(Wide, High, TextureFormat.RGB24, false); pic.SetPixels(under.Select((c, i) => over[i] + c * (1 - over[i].a)).ToArray());
     Directory.CreateDirectory("Build"); File.WriteAllBytes($"Build/photo-{name}.jpg", pic.EncodeToJPG(70)); playing = false;

@@ -24,16 +24,7 @@ public static class Setup {
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");
     var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>(); cam.gameObject.AddComponent<AudioListener>(); cam.fieldOfView = 48; cam.nearClipPlane = 1; cam.farClipPlane = 60; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.016f, .012f, .014f); cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
     var volume = new GameObject("Look").AddComponent<Volume>(); volume.isGlobal = true; volume.sharedProfile = Look(); EditorSceneManager.SaveScene(scene, Scene); EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
-    AssetDatabase.SaveAssets(); Pictures();
-  }
-  // Last of all, because saving can make Unity import the models once more, and some then lose the files in web/pictures
-  // or hold uncompressed copies of their own. Importing those again puts it right.
-  static void Pictures() {
-    string Wrong(string f) => AssetDatabase.LoadAllAssetsAtPath(f).OfType<Texture2D>().Any() ? "holds its own pictures" : !AssetDatabase.GetDependencies(f).Any(d => d.Contains("/pictures/")) ? "has lost its pictures" : null;
-    string[] Bad() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => Wrong(f) != null).ToArray();
-    var bad = Bad(); if (bad.Length == 0) return; Debug.Log($"Importing {bad.Length} models again: {bad[0]} {Wrong(bad[0])}.");
-    foreach (var f in bad) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
-    bad = Bad(); if (bad.Length > 0) throw new Exception($"{bad.Length} models aren't using the compressed files in web/pictures: {bad[0]} {Wrong(bad[0])}.");
+    Models(); // again: what came before can make Unity import them once more, and some then lose their pictures
   }
   static T Asset<T>(string path) where T : ScriptableObject { var a = AssetDatabase.LoadAssetAtPath<T>(path); if (!a) AssetDatabase.CreateAsset(a = ScriptableObject.CreateInstance<T>(), path); return a; }
 
@@ -51,11 +42,11 @@ public static class Setup {
   // Models imported before the pipeline was set have materials it can't draw: they'd be invisible. glTFast also remembers
   // the first pipeline it saw, so importing them again isn't enough until it forgets.
   static void Models() {
-    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => !AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph"))).ToArray();
+    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => { var all = AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().ToArray(); return !all.All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph")) || !all.Any(m => m.GetTexture("baseColorTexture") is { } t && AssetDatabase.GetAssetPath(t).Contains("/pictures/")); }).ToArray();
     var blank = Blank(); if (blank.Length == 0) return;
     foreach (var type in new[] { "RenderPipelineUtils", "Materials.MaterialGenerator" }) Type.GetType($"GLTFast.{type}, glTFast", true).GetMethod("ResetStaticsOnLoad", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
     foreach (var f in blank) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
-    blank = Blank(); if (blank.Length > 0) throw new Exception($"{blank.Length} models would be invisible, such as {blank[0]}.");
+    blank = Blank(); if (blank.Length > 0) throw new Exception($"{blank.Length} models would be invisible or have no compressed pictures, such as {blank[0]}.");
   }
   static void Textures() {
     foreach (var file in new[] { "floor", "wall", "cap" }) if (AssetImporter.GetAtPath($"{Res}web/textures/{file}_n.png") is TextureImporter n && n.textureType != TextureImporterType.NormalMap) { n.textureType = TextureImporterType.NormalMap; n.SaveAndReimport(); }
@@ -83,7 +74,7 @@ public static class Setup {
 }
 
 // Roughness and normal maps hold numbers, not colors. Half size is enough for both: nobody is more than a few hundred pixels tall.
-class Shrink : AssetPostprocessor {
+class Pictures : AssetPostprocessor {
   void OnPreprocessTexture() {
     if (!assetPath.Contains("/pictures/") || !assetPath.Contains("_data.")) return;
     var t = (TextureImporter)assetImporter; t.sRGBTexture = false; t.maxTextureSize = 512;
