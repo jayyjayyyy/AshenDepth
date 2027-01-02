@@ -67,7 +67,7 @@ public class Hud : VisualElement {
   public static bool PadHit(int button) => Input.GetKeyDown(KeyCode.JoystickButton0 + button);
   bool Tipped(string axis, int way) { string id = axis + way; if (Input.GetAxisRaw(axis) * way < 0.5f) { padHeld.Remove(id); return false; } return padHeld.Add(id); }
   Vector2 PadSteer(out bool attack) {
-    attack = false; if (!PadHere) return Vector2.zero; attack = Input.GetKey(KeyCode.JoystickButton2) || Input.GetAxisRaw("PadR") > 0.5f; if (PadHit(2) || Tipped("PadR", 1)) G.Press(G.hero.Class.basic);
+    attack = false; if (!PadHere || Time.unscaledTime - boot.menus.closed < 0.2f) return Vector2.zero; /* the press that closed a menu isn't for the fight */ attack = Input.GetKey(KeyCode.JoystickButton2) || Input.GetAxisRaw("PadR") > 0.5f; if (PadHit(2) || Tipped("PadR", 1)) G.Press(G.hero.Class.basic);
     if (PadHit(3)) G.Press(G.hero.slots[0]); if (PadHit(1)) G.Press(G.hero.slots[1]); if (PadHit(5)) G.Press(G.hero.slots[2]); if (Tipped("PadL", 1) && Rules.Legendary(G.hero) is { } l) G.Press(l); if (PadHit(4)) G.PlayCard();
     if (Tipped("PadDX", -1)) G.Drink(true); if (Tipped("PadDX", 1)) G.Drink(false); if (Tipped("PadDY", -1) || PadHit(11)) BigMap(); if (PadHit(0)) doing?.Invoke(); if (PadHit(10)) boot.menus.Pause();
     var s = new Vector2(Input.GetAxisRaw("PadX"), Input.GetAxisRaw("PadY")); float m = s.magnitude; return m < 0.18f ? Vector2.zero : s / m * Mathf.Min(1, (m - 0.18f) / 0.77f);

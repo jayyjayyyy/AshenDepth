@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 
 // Every full-screen menu. Each one is a method that draws itself again after you tap something.
 public class Menus : VisualElement {
-  readonly Boot boot; string tab = "Skills", shop = "Buy", hero = "samurai", mode, screen; int ascension; readonly HashSet<string> rules = new(); Item picked; Action back; string beast, book = "Beasts"; float opened; string[] tabs; string tabOn; Action<string> pick;
+  readonly Boot boot; string tab = "Skills", shop = "Buy", hero = "samurai", mode, screen; int ascension; readonly HashSet<string> rules = new(); Item picked; Action back; string beast, book = "Beasts"; float opened; public float closed; string[] tabs; string tabOn; Action<string> pick;
   Game G => boot.game; Hero H => boot.game.hero; public bool Open => childCount > 0;
   public Menus(Boot boot) {
     this.boot = boot; AddToClassList("fill"); pickingMode = PickingMode.Ignore; focusable = true;
@@ -21,7 +21,7 @@ public class Menus : VisualElement {
     float y = Input.GetAxisRaw("PadRY"); if (Mathf.Abs(y) > 0.2f && this.Q<ScrollView>() is { } list) list.scrollOffset += new Vector2(0, y * 900 * Time.unscaledDeltaTime);
   }
   int lastPick = -1;
-  public void Close() { Clear(); back = null; screen = null; if (G != null) parent?.Q<Hud>()?.Focus(); }
+  public void Close() { Clear(); closed = Time.unscaledTime; back = null; screen = null; if (G != null) parent?.Q<Hud>()?.Focus(); }
 
   // ---------- pieces ----------
   static T With<T>(T e, string css) where T : VisualElement { foreach (var c in css.Split(' ')) if (c != "") e.AddToClassList(c); return e; }
@@ -34,7 +34,7 @@ public class Menus : VisualElement {
   }
   // A panel with a title bar. Drawing the same screen again keeps your place in the list.
   VisualElement Panel(string id, string title, Action close, string css = "", Action<VisualElement> head = null) {
-    float at = screen == id && this.Q<ScrollView>() is { } old ? old.scrollOffset.y : 0; lastPick = screen == id && panel?.focusController.focusedElement is Button on ? this.Query<Button>().Where(b => b.enabledInHierarchy).ToList().IndexOf(on) : -1; if (!Open) opened = Time.unscaledTime; tabs = null; Clear(); G?.Refresh(); if (G != null) parent.Q<Hud>().LetGo(); screen = id; back = close;
+    float at = screen == id && this.Q<ScrollView>() is { } old ? old.scrollOffset.y : 0; lastPick = screen == id && this.panel?.focusController.focusedElement is Button on ? this.Query<Button>().Where(b => b.enabledInHierarchy).ToList().IndexOf(on) : -1; if (!Open) opened = Time.unscaledTime; tabs = null; Clear(); G?.Refresh(); if (G != null) parent.Q<Hud>().LetGo(); screen = id; back = close;
     var panel = Box(With(Box(this, "fill"), "shade"), "panel " + css); var bar = Box(panel, "head"); Text(bar, title, "title"); var mid = Box(bar, "row grow wrap"); head?.Invoke(mid); if (close != null) Btn(bar, "Close", close);
     var body = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden }; With(body, "grow"); panel.Add(body); if (at > 0) body.schedule.Execute(() => body.scrollOffset = new Vector2(0, at)).StartingIn(20); Focus(); return body.contentContainer;
   }
