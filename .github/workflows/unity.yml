@@ -50,7 +50,6 @@ jobs:
           dotnet build unity/Tests/View -p:Managed="$PWD/managed/UnityEngine" -v q
 
   android:
-    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
