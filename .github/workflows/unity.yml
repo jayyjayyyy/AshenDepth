@@ -24,7 +24,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10
@@ -62,7 +62,7 @@ jobs:
           if [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then echo "ready=yes" >> "$GITHUB_OUTPUT"
           else echo "::notice::No Android app was built: the secrets UNITY_EMAIL and UNITY_PASSWORD aren't set."; fi
       - if: steps.account.outputs.ready
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - if: steps.account.outputs.ready
         uses: actions/setup-node@v4
         with:
