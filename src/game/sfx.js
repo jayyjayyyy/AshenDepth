@@ -98,7 +98,6 @@ export function clipFor(who, abilityId, effectType) {
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
-const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
 
 // Vowel formants (Hz) for monster voices: [F1, F2, F3]. Scaled down for bigger throats.
 const VOWEL = { a: [750, 1150, 2650], e: [450, 1900, 2600], i: [300, 2250, 2900], o: [480, 800, 2600], u: [330, 700, 2450], uh: [600, 1050, 2400], er: [500, 1350, 1700] };

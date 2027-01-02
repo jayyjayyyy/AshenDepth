@@ -10,7 +10,7 @@ const { Level } = await import("../src/game/world.js");
 const { Game } = await import("../src/game/game.js");
 
 // Repeated exploration stays cheap, but opening a hidden area refreshes the map immediately.
-const revealMap = { w: 5, h: 5, roomOf: new Int16Array(25).fill(-1), rooms: [], secret: { open: false, tiles: [12] } };
+const revealMap = { w: 5, h: 5, roomOf: new Int16Array(25).fill(-1).fill(-2, 12, 13), rooms: [], secret: { open: false, tiles: [12] } };
 const revealLevel = Object.assign(Object.create(Level.prototype), { map: revealMap, seen: new Uint8Array(25), crackOpen: true });
 revealLevel.reveal({ x: 5, z: 5 }, 1);
 assert.equal(revealLevel.seen[12], 0);

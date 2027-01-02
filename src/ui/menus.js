@@ -5,12 +5,12 @@ import { abilityIcon as icon, gearIcon, potionIcon } from "./icons.js";
 // Skill tree: each path glows in its stat's color, with a rune for the stat.
 const STAT_COLOR = { hp: "#ff4a4a", mp: "#4a9bff", atk: "#ff8a2a", def: "#a8c0dc", crit: "#ffd24a", speed: "#3fe0b8", lifesteal: "#e0204a", cdr: "#b48cff" };
 const STAT_GLYPH = { hp: "♥", mp: "✧", atk: "⚔", def: "⛉", crit: "✶", speed: "»", lifesteal: "♦", cdr: "⟳" };
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
 import { SHRINES, OFFERINGS, shrineDef } from "../data/shrines.js";
 import { RELICS } from "../data/relics.js";
 import { LORE } from "../data/lore.js";
 import { traderLine } from "../data/trader.js";
-import { achievementList, loreFound, trackStat, getFlag } from "../game/feats.js";
+import { achievementList, loreFound, getFlag } from "../game/feats.js";
 import { music } from "../game/music.js";
 import { ASCENSION_RULES, ASCENSION_GOAL, unlockedAscension, ascensionMods } from "../data/ascension.js";
 import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.js";

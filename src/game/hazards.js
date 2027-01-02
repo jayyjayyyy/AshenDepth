@@ -118,7 +118,6 @@ export class Hazards {
   }
 
   addArrows(lv, h) {
-    const k = this.kit;
     const pos = lv.tileCenter(h.x, h.y);
     const plate = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 1.5), new THREE.MeshStandardMaterial({ color: 0x6a5e50, roughness: 0.8 })); plate.position.set(pos.x, 0.04, pos.z);
     const mark = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 3), new THREE.MeshBasicMaterial({ color: 0xc8a060, transparent: true, opacity: 0.6 })); mark.rotation.x = -Math.PI / 2; mark.position.set(pos.x, 0.09, pos.z);
@@ -374,7 +373,7 @@ export class Hazards {
   puzzle_braziers(pz, dt) {
     if (pz.state === "solved") { pz.lights.forEach((l, i) => { l.flame.scale.y = 2.1 + Math.sin(this.t * 4 + i) * 0.12; }); return; }
     let lit = 0;
-    for (const [i, l] of pz.lights.entries()) {
+    for (const l of pz.lights) {
       if (l.left <= 0) continue;
       l.left -= dt;
       const k = Math.max(0.25, l.left / pz.burn);

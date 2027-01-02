@@ -744,7 +744,7 @@ BUILDERS.archer = () => {
 // Zombie: grey-green rotting skin, torn clothes, ribs showing through, jaw hanging open,
 // one glowing eye, arms reaching out in front as it shambles.
 BUILDERS.zombie = () => {
-  const hide = skin(0x7d9488), dark = mat(0x3a4638, { roughness: 0.9, _id: "rot" });
+  const hide = skin(0x7d9488);
   const shirt = fabric(0x4a4640), blood = mat(0x5a1410, { roughness: 0.4, _id: "blood" }), boneM = bone(0xd8d0b8);
   const h = humanoid({ skin: hide, shirt, pants: cloth(0x3a3644), sleeves: shirt, forearms: hide, gloves: hide, boots: leather(0x2a2018), hunch: 0.48, headR: 0.15, limb: 0.82, noFace: true });
   h.head.rotation.z = 0.38; h.head.position.z += 0.04;

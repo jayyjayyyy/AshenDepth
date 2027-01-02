@@ -13,7 +13,7 @@ import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
-import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, legendarySkill, normalizeCharacter } from "./progression.js";
+import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, normalizeCharacter } from "./progression.js";
 import { newStreak, streakKill, resetStreak } from "./streak.js";
 import { SHRINES, SHRINE_ORDER, OFFERINGS, shrineDef } from "../data/shrines.js";
 import { ELITE_AFFIXES, ELITE_IDS, ELITE_STATS, eliteChance } from "../data/elites.js";
@@ -25,7 +25,7 @@ import { music } from "./music.js";
 import { ascensionMods, clearAscension, ASCENSION_GOAL } from "../data/ascension.js";
 import { recordKill, recordBest } from "../data/codex.js";
 import { saveGame, saveFloor, clearFloorSave, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
-import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
+import { trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { dress } from "./props.js";
 import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
@@ -201,6 +201,7 @@ export class Game {
 
   restoreAfterContextLoss() {
     this.contextLost = false;
+    this.envMap = null; // its picture was lost with the context: applyQuality draws it again
     try {
       this.applyQuality();
       this.resize();
@@ -324,7 +325,7 @@ export class Game {
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
-    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false;
+    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false; this.relicDue = false;
     resetStreak(this.streak); // Ember Streak does not carry between floors
     this.shrine = null; this.trial = null; this.lore = null;
     music.setMood("calm");
@@ -804,12 +805,14 @@ export class Game {
     // Lock the target floor at the first tap and ignore taps until it has loaded.
     // (Ported from rom PR #34, where this fix landed in the wrong repo.)
     if (this.descending) return;
+    if (this.relicDue) { this.offerRelic(); return; } // quicker than the boss's relic: pick it first
     this.descending = true;
     // Walked past the bonfire without resting: the Ashmonger notices.
     if (this.map.rest && !this.restedHere) this.shadyNext = true;
     const next = this.floor + 1;
     this.ui.fade(() => {
-      try { this.enterFloor(next); } finally { this.descending = false; }
+      this.descending = false;
+      if (this.char && !this.player.dead) this.enterFloor(next); // you can still die, or quit, while it fades
     });
   }
 
@@ -1046,7 +1049,8 @@ export class Game {
 
   // After a floor boss: choose 1 of 3 relics. With every relic owned, take embers instead.
   offerRelic() {
-    if (!this.player || this.player.dead) return;
+    if (!this.relicDue || !this.player || this.player.dead) return;
+    this.relicDue = false;
     const choices = relicChoices(this.char.relics);
     if (!choices.length) { const a = Math.round(60 * scaleFor(this.floor).gold); this.char.embers += a; this.ui.banner("Every relic found", `+${a} ✹ instead`); return; }
     this.ui.openRelicPick?.(this, choices);
@@ -2076,7 +2080,7 @@ export class Game {
     const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (this.curseDef.playerTaken || 1) * (50 / (50 + st.def)) * st.mods.dmgTaken * this.asc.dmgTaken);
     if (this.char.run) this.char.run.dmgTaken += Math.min(dmg, Math.max(0, this.char.hp));
     this.char.hp -= dmg;
-    if (src?.name) this.lastHitBy = src.name;
+    this.lastHitBy = src?.name; // none for traps: an older attacker must not get the blame
     // Ashen Knight set: send part of the hit back.
     if (st.mods.reflect && src && !src.dying && this.enemies.includes(src)) {
       const back = dmg * st.mods.reflect;
@@ -2184,7 +2188,7 @@ export class Game {
     if (e.golden) this.track("goldenKills");
     if (e.affix) {
       this.track("elites");
-      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a });
+      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a, src: e });
     }
     if (e.shrineDrop) this.dropItem(e.pos, "epic");
     if (this.hasRelic("bone_charm") && Math.random() < 0.12 && !this.player.dead) {
@@ -2229,7 +2233,7 @@ export class Game {
     this.later(0.7, () => {
       if (!this.level) return;
       this.fx.ring(pos, R, 0xff6a1a, 0.35); this.fx.sparks(pos, 0xff8a2a, 12, 8);
-      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg);
+      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg, e);
       this.hurtAlliesNear(pos, R, dmg);
     });
   }
@@ -2305,6 +2309,7 @@ export class Game {
     if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
     if (!this.bossHitTaken) this.track("flawlessBoss");
     music.setMood("calm");
+    this.relicDue = true;
     this.later(1.6, () => this.offerRelic());
     this.ui.setBoss(null);
     this.level.openGates();
@@ -2780,7 +2785,7 @@ export class Game {
           bossSound(e.frost ? "frost_nova" : "nova", e);
           if (dist2(e.pos, p.pos) < 7.5) {
             this.hurtPlayer(e.atk * 1.4, e);
-            if (e.frost && !p.dead) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
+            if (e.frost && !p.dead && p.hurtT === 0) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
           }
           this.hurtAlliesNear(e.pos, 7.5, e.atk * 1.4);
           e.state = "chase"; e.actionCd = pace;
@@ -2795,8 +2800,9 @@ export class Game {
           const end = V(e.pos.x + e.cdir.x * 12, e.pos.z + e.cdir.z * 12);
           this.fx.beam(e.pos, end, 0xb0a090);
           bossSound("chain", e);
-          if (this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r)) {
-            this.hurtPlayer(e.atk * 0.8, e);
+          const caught = this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r);
+          if (caught) this.hurtPlayer(e.atk * 0.8, e);
+          if (caught && p.hurtT === 0) { // a roll, parry or dodge slips the hook
             const tx = e.pos.x + e.cdir.x * (e.r + 1.4), tz = e.pos.z + e.cdir.z * (e.r + 1.4);
             for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
             this.fx.beam(e.pos, p.pos, 0xd8c8b0);
@@ -2839,7 +2845,7 @@ export class Game {
             for (const al of this.allies) if (this.onLine(al.pos, e.pos, dir, 13, 0.8 + al.r)) this.hurtAlly(al, e.atk * 1.3);
           }
           bossSound("ice_crack", e);
-          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); p.slowT = 1.5; }
+          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); if (p.hurtT === 0) p.slowT = 1.5; }
           this.shake = 0.2;
           e.state = "chase"; e.actionCd = pace;
         }
@@ -2895,7 +2901,7 @@ export class Game {
             if (e.dying) return;
             bossSound("volley", e);
             const n = e.enraged ? 10 : 8, base = aim();
-            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * (e.def.orbDamage ?? 0.8), size: 0.55, color: 0xb070ff, el: "arcane" }); }
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * (e.def.orbDamage ?? 0.8), size: 0.55, color: 0xb070ff, el: "arcane", src: e }); }
           });
         } else {
           e.avatar.attack("skill", 0.2, "volley");
@@ -2936,7 +2942,7 @@ export class Game {
         // Fewer puddles, but each one lands on where you are when it's thrown. Keep moving.
         const n = e.enraged ? 3 : 2;
         for (let i = 0; i < n; i++) {
-          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble" }); });
+          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble", src: e }); });
         }
         e.avatar.attack("skill", 0.3, "poison_pools"); bossSound("spit", e);
         e.state = "chase"; e.actionCd = pace + 0.6;
@@ -2962,7 +2968,7 @@ export class Game {
         // Roll out of the circle just before it lands.
         const n = e.enraged ? 4 : 3;
         for (let i = 0; i < n; i++) {
-          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion" }); });
+          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion", src: e }); });
         }
         e.avatar.attack("skill", 0.4, "meteor_rain"); bossSound("meteor_call", e);
         e.state = "chase"; e.actionCd = pace + 0.8;

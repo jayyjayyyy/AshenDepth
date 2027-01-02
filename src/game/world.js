@@ -131,6 +131,12 @@ export class Level {
     return { x: dx / l, z: dz / l };
   }
 
+  // Tiles of a cracked-wall room, vault or sanctum chamber that is still shut. They stay off the minimap.
+  isHidden(i) {
+    const m = this.map, r = m.roomOf[i]; // -2 vault, -3 and -4 sanctum (see dungeon.js)
+    return (!this.crackOpen && !!m.hidden?.[i]) || (r === -2 && !m.secret.open) || (r === -3 && !m.sanctum.outer.open) || (r === -4 && !m.sanctum.inner.open);
+  }
+
   reveal(pos, radius = 6) {
     const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
     const secret = m.secret?.open, outer = m.sanctum?.outer.open, inner = m.sanctum?.inner.open, crack = this.crackOpen;
@@ -139,20 +145,14 @@ export class Level {
     if (last && last.map === m && last.tx === tx && last.ty === ty && last.radius === radius &&
       last.secret === secret && last.outer === outer && last.inner === inner && last.crack === crack) return;
     this.revealState = { map: m, tx, ty, radius, secret, outer, inner, crack };
-    // The secret vault stays off the minimap until its seal opens.
-    if (m.secret && !this.secretMask) this.secretMask = new Set(m.secret.tiles);
-    // Mythic Sanctum chambers stay hidden until their seals open.
-    const sc = m.sanctum;
-    if (sc && !this.sancA) { this.sancA = new Set(sc.outer.tiles); this.sancB = new Set(sc.inner.tiles); }
-    const hidden = (i) => (this.secretMask && !m.secret.open && this.secretMask.has(i)) || (sc && ((!sc.outer.open && this.sancA.has(i)) || (!sc.inner.open && this.sancB.has(i))));
     for (let y = ty - radius; y <= ty + radius; y++) for (let x = tx - radius; x <= tx + radius; x++) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
-      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x] && !hidden(y * m.w + x) && !(!this.crackOpen && m.hidden?.[y * m.w + x])) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
+      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x] && !this.isHidden(y * m.w + x)) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
     }
     const room = m.roomOf[ty * m.w + tx];
     if (room >= 0 && !m.rooms[room].seen) {
       const r = m.rooms[room]; r.seen = true;
-      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (!hidden(y * m.w + x)) this.seen[y * m.w + x] = 1;
+      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (!this.isHidden(y * m.w + x)) this.seen[y * m.w + x] = 1;
       this.seenCount = (this.seenCount || 0) + 1000;
     }
   }
