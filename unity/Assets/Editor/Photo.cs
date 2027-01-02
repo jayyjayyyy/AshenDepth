@@ -16,7 +16,7 @@ public static class Photo {
     if (!playing) { playing = true; frames = 0; boot.Play(Rules.NewHero(Heroes[shot])); return; }
     if (boot.game == null) return; var g = boot.game; frames++; g.p.invuln = 9;
     if (frames == 5) { int i = 0; foreach (var e in g.foes.GroupBy(e => e.model).Select(k => k.First()).Take(4)) e.pos = g.p.pos + new V(i++ * 1.6 - 2.4, -2.4); }
-    if (frames < 40) return;
+    if (frames < 120) return; // pictures take a moment to load
     var to = new RenderTexture(1280, 592, 24); boot.eye.targetTexture = to; boot.eye.Render(); RenderTexture.active = to; var pic = new Texture2D(1280, 592, TextureFormat.RGB24, false); pic.ReadPixels(new Rect(0, 0, 1280, 592), 0, 0);
     Directory.CreateDirectory("Build"); File.WriteAllBytes($"Build/photo-{Heroes[shot]}.jpg", pic.EncodeToJPG(70)); boot.eye.targetTexture = null; RenderTexture.active = null; playing = false;
     Debug.Log($"Photographed {Heroes[shot]}: {string.Join(", ", g.foes.Select(e => e.model).Distinct())}"); if (++shot == Heroes.Length) EditorApplication.Exit(0);

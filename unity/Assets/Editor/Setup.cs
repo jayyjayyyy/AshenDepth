@@ -20,7 +20,6 @@ public static class Setup {
     if (!Directory.Exists(Res + "web")) throw new Exception("No art yet. Run `npm run unity:assets` in the repo first.");
     Graphics(); Textures(); Stone(); Models();
     var panel = Asset<PanelSettings>(Res + "Panel.asset"); panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Res + "ui.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1280, 720); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = 1; EditorUtility.SetDirty(panel);
-    foreach (var model in Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories)) if (AssetDatabase.LoadAllAssetsAtPath(model).OfType<Texture2D>().Any() || !AssetDatabase.GetDependencies(model).Any(d => d.Contains("/pictures/"))) throw new Exception($"{model} isn't using the compressed files in web/pictures.");
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");
     var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>(); cam.gameObject.AddComponent<AudioListener>(); cam.fieldOfView = 48; cam.nearClipPlane = 1; cam.farClipPlane = 60; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.016f, .012f, .014f); cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
@@ -43,11 +42,11 @@ public static class Setup {
   // Models imported before the pipeline was set have materials it can't draw: they'd be invisible. glTFast also remembers
   // the first pipeline it saw, so importing them again isn't enough until it forgets.
   static void Models() {
-    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => !AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph"))).ToArray();
+    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => !AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph") && AssetDatabase.GetAssetPath(m.GetTexture("baseColorTexture")).Contains("/pictures/"))).ToArray();
     var blank = Blank(); if (blank.Length == 0) return;
     foreach (var type in new[] { "RenderPipelineUtils", "Materials.MaterialGenerator" }) Type.GetType($"GLTFast.{type}, glTFast", true).GetMethod("ResetStaticsOnLoad", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
     foreach (var f in blank) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
-    blank = Blank(); if (blank.Length > 0) throw new Exception($"{blank.Length} models would be invisible, such as {blank[0]}.");
+    blank = Blank(); if (blank.Length > 0) throw new Exception($"{blank.Length} models would be invisible or have no compressed pictures, such as {blank[0]}.");
   }
   static void Textures() {
     foreach (var file in new[] { "floor", "wall", "cap" }) if (AssetImporter.GetAtPath($"{Res}web/textures/{file}_n.png") is TextureImporter n && n.textureType != TextureImporterType.NormalMap) { n.textureType = TextureImporterType.NormalMap; n.SaveAndReimport(); }
