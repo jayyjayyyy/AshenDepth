@@ -1,6 +1,7 @@
 // Runs in the browser for tools/unity-assets.mjs. Models come back as glTF, everything else as base64.
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { BVHLoader } from "three/examples/jsm/loaders/BVHLoader.js";
 import { Avatar, ensureModels } from "../src/game/models.js";
 import { loadProp } from "../src/game/props.js";
 import { textures } from "../src/game/textures.js";
@@ -18,10 +19,37 @@ const gltf = async (root, animations = []) => {
 // the other one does, and the hips travel in proportion, the way merge-clips.mjs --retarget does it.
 const spot = (n) => ({ spine02: "spine", spine01: "spine1", spine: "spine2" })[n] ?? n; // Meshy's spine names, and everyone else's
 const bones = (a) => { const all = {}; a.body.traverse((o) => { if (o.isBone) all[o.name.toLowerCase()] ??= o; }); const low = !!all.spine02; return Object.fromEntries(Object.entries(all).map(([n, o]) => [low ? spot(n) : n, o])); };
+// A motion made in Meshy for this game (tools/motions). It comes on a skeleton of its own that rests with its arms straight out, so
+// each limb is first turned from this model's rest pose to that one, then follows it. It plays on the spot, so only the hips' height is kept.
+const SIDE = { Shoulder: "Shoulder", Arm: "Arm", ForeArm: "ForeArm", Hand: "Hand", UpLeg: "Leg", Leg: "Shin", Foot: "Foot", ToeBase: "ToeBase" }, LIMB = { arm: "forearm", forearm: "hand", hand: "", upleg: "leg", leg: "foot" };
+const THEIRS = [["hips", "Hips"], ["spine", "Spine1"], ["spine1", "Spine2"], ["spine2", "Chest"], ["neck", "Neck1"], ["head", "Head"], ...["Left", "Right"].flatMap((s) => Object.entries(SIDE).map(([m, t]) => [(s + m).toLowerCase(), s + t]))];
+const made = {};
+export async function custom(name, file, mine) {
+  const { skeleton, clip } = made[file] ??= new BVHLoader().parse(await (await fetch(`/tools/motions/${file}.bvh`)).text());
+  const theirs = Object.fromEntries(skeleton.bones.map((b) => [b.name, b])), map = THEIRS.filter(([m]) => mine[m]), root = skeleton.bones[0], top = mine.hips;
+  const at = (o) => o.getWorldPosition(new THREE.Vector3()), turned = (o) => o.getWorldQuaternion(new THREE.Quaternion());
+  const mixer = new THREE.AnimationMixer(root); root.updateMatrixWorld(true); top.updateWorldMatrix(true, true);
+  const kept = map.map(([m]) => mine[m].quaternion.clone()), high = at(top).y, grow = high / at(theirs.Hips).y, low = at(theirs.Hips).y, place = at(top);
+  const rest = map.map(([m, t]) => {
+    const side = /^(left|right)(.+)/.exec(m), next = side && LIMB[side[2]], q = turned(mine[m]); if (next === undefined || next === null) return q;
+    const [from, to] = next ? [m, side[1] + next] : [side[1] + "forearm", m], other = Object.fromEntries(THEIRS), way = (a, b) => at(b).sub(at(a)).normalize();
+    return q.premultiply(new THREE.Quaternion().setFromUnitVectors(way(mine[from], mine[to]), way(theirs[other[from]], theirs[other[to]])));
+  });
+  const n = Math.round(clip.duration * 30), times = [], turns = map.map(() => []), heights = []; mixer.clipAction(clip).play();
+  for (let f = 0; f < n; f++) {
+    times.push(f / 30); mixer.setTime(f / 30); root.updateMatrixWorld(true);
+    map.forEach(([m, t], i) => { const o = mine[m]; o.quaternion.copy(turned(o.parent).invert().multiply(turned(theirs[t])).multiply(rest[i])); o.updateMatrixWorld(true); turns[i].push(...o.quaternion.toArray()); });
+    heights.push(/* the loader adds the hips' rest height to a height that already has it */ ...top.parent.worldToLocal(place.clone().setY(high + (at(theirs.Hips).y - 2 * low) * grow)).toArray());
+  }
+  mixer.stopAllAction(); map.forEach(([m], i) => mine[m].quaternion.copy(kept[i])); top.updateMatrixWorld(true);
+  return new THREE.AnimationClip(name, times.at(-1), [new THREE.VectorKeyframeTrack(`${top.name}.position`, times, heights), ...map.map(([m], i) => new THREE.QuaternionKeyframeTrack(`${mine[m].name}.quaternion`, times, turns[i]))]);
+}
+
 export async function borrowed(key, a) {
   const out = [], mine = bones(a);
   for (const [name, from] of Object.entries(moves[key] ?? {})) {
     if (a.anim.attacks[name]) continue;
+    if (from.includes("@")) { const [file, strike] = from.split("@"), clip = await custom(name, file, mine); out.push([name, clip, +strike]); continue; }
     const [who, which] = from.split("."); await ensureModels([who]); const b = who === key ? a : new Avatar(who, 1); b.mixer.stopAllAction();
     const theirs = bones(b), home = new Map(Object.entries(theirs).map(([n, o]) => [o.name, n])), move = b.anim.attacks[which], tracks = [];
     if (!move) throw new Error(`${key}.${name}: there is no ${from}`);
