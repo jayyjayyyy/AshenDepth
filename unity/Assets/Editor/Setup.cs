@@ -20,12 +20,20 @@ public static class Setup {
     if (!Directory.Exists(Res + "web")) throw new Exception("No art yet. Run `npm run unity:assets` in the repo first.");
     Graphics(); Textures(); Stone(); Models();
     var panel = Asset<PanelSettings>(Res + "Panel.asset"); panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Res + "ui.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1280, 720); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = 1; EditorUtility.SetDirty(panel);
-    foreach (var model in Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories)) if (AssetDatabase.LoadAllAssetsAtPath(model).OfType<Texture2D>().Any() || !AssetDatabase.GetDependencies(model).Any(d => d.Contains("/pictures/"))) throw new Exception($"{model} isn't using the compressed files in web/pictures.");
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");
     var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>(); cam.gameObject.AddComponent<AudioListener>(); cam.fieldOfView = 48; cam.nearClipPlane = 1; cam.farClipPlane = 60; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.016f, .012f, .014f); cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
     var volume = new GameObject("Look").AddComponent<Volume>(); volume.isGlobal = true; volume.sharedProfile = Look(); EditorSceneManager.SaveScene(scene, Scene); EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
-    AssetDatabase.SaveAssets();
+    AssetDatabase.SaveAssets(); Pictures();
+  }
+  // Last of all, because saving can make Unity import the models once more, and some then lose the files in web/pictures
+  // or hold uncompressed copies of their own. Importing those again puts it right.
+  static void Pictures() {
+    string Wrong(string f) => AssetDatabase.LoadAllAssetsAtPath(f).OfType<Texture2D>().Any() ? "holds its own pictures" : !AssetDatabase.GetDependencies(f).Any(d => d.Contains("/pictures/")) ? "has lost its pictures" : null;
+    string[] Bad() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => Wrong(f) != null).ToArray();
+    var bad = Bad(); if (bad.Length == 0) return; Debug.Log($"Importing {bad.Length} models again: {bad[0]} {Wrong(bad[0])}.");
+    foreach (var f in bad) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
+    bad = Bad(); if (bad.Length > 0) throw new Exception($"{bad.Length} models aren't using the compressed files in web/pictures: {bad[0]} {Wrong(bad[0])}.");
   }
   static T Asset<T>(string path) where T : ScriptableObject { var a = AssetDatabase.LoadAssetAtPath<T>(path); if (!a) AssetDatabase.CreateAsset(a = ScriptableObject.CreateInstance<T>(), path); return a; }
 
@@ -75,7 +83,7 @@ public static class Setup {
 }
 
 // Roughness and normal maps hold numbers, not colors. Half size is enough for both: nobody is more than a few hundred pixels tall.
-class Pictures : AssetPostprocessor {
+class Shrink : AssetPostprocessor {
   void OnPreprocessTexture() {
     if (!assetPath.Contains("/pictures/") || !assetPath.Contains("_data.")) return;
     var t = (TextureImporter)assetImporter; t.sRGBTexture = false; t.maxTextureSize = 512;

@@ -5,7 +5,7 @@ using UnityEngine;
 // Short-lived shapes: rings, blows, warnings on the floor, beams, sparks, and things in flight.
 public class Fx {
   class Shape { public GameObject go; public MeshRenderer skin; public Color color; public float t, life, from, to; public bool warn; public Transform fill; }
-  static Material glow, cover, ghost; static Texture2D soft;
+  static Material glow, cover, ghost, shade; static Texture2D soft;
   public static Material Glow => glow ? glow : glow = Make(1, null);
   static Material Cover => cover ? cover : cover = Make(10, null);
   public static Material Ghost { get { if (!ghost) { ghost = Make(10, null); ghost.color = new Color(.55f, .4f, .8f, .22f); } return ghost; } }
@@ -42,6 +42,13 @@ public class Fx {
   }
   // A small glowing ball on something, to give it a colour you can read from above.
   public static void Orb(Transform on, float high, float size, Color color) { var go = new GameObject("orb"); go.transform.SetParent(on, false); go.transform.localPosition = Vector3.up * high; go.transform.localScale = Vector3.one * size; go.AddComponent<MeshFilter>().sharedMesh = Ball; var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = Glow; var b = new MaterialPropertyBlock(); b.SetColor(ColorId, color); r.SetPropertyBlock(b); }
+  // A soft dark patch on the floor, one metre across. It stays down when its owner leaps, so you see where they'll land.
+  static Mesh patch;
+  public static Transform Shadow() {
+    if (!shade) { shade = Make(10, Soft); shade.color = new Color(0, 0, 0, .6f); shade.renderQueue--; } // under the rings and warnings
+    if (!patch) patch = new Mesh { vertices = new Vector3[] { new(-.5f, 0, -.5f), new(.5f, 0, -.5f), new(-.5f, 0, .5f), new(.5f, 0, .5f) }, colors = Enumerable.Repeat(Color.white, 4).ToArray(), uv = new Vector2[] { new(0, 0), new(1, 0), new(0, 1), new(1, 1) }, triangles = new[] { 0, 2, 1, 1, 2, 3 } };
+    var go = new GameObject("shadow"); go.AddComponent<MeshFilter>().sharedMesh = patch; go.AddComponent<MeshRenderer>().sharedMaterial = shade; return go.transform;
+  }
   void Paint(Renderer r, Color c) { block.SetColor(ColorId, c); r.SetPropertyBlock(block); }
   Shape Add(MeshRenderer r, Color color, double life, float from, float to) { var s = new Shape { go = r.gameObject, skin = r, color = color, life = Mathf.Max(0.05f, (float)life), from = from, to = to }; shapes.Add(s); return s; }
 

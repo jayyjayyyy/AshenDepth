@@ -17,7 +17,7 @@ public class Actor {
   const float Bigger = 1.25f; // drawn a little larger than they are, to read well on a phone
   static readonly int Tint = Shader.PropertyToID("baseColorFactor");
   static readonly Dictionary<string, (GameObject body, AnimationClip[] clips)> files = new();
-  readonly GameObject go; readonly Renderer[] skins; readonly Material[][] own; readonly Dictionary<string, Move> moves = new();
+  readonly GameObject go; readonly Transform shadow = Fx.Shadow(); readonly Renderer[] skins; readonly Material[][] own; readonly Dictionary<string, Move> moves = new();
   PlayableGraph graph; AnimationMixerPlayable mixer; MaterialPropertyBlock block; Color tint; string tinted; readonly float height; readonly Cloth cloth; readonly List<TrailRenderer> trails = new();
   string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, attackHit, flashT, deadT = -1, clock = Random.value * 5; int swings, flashes; Color flash; bool ghost, seen = true;
 
@@ -52,6 +52,7 @@ public class Actor {
   // near: on the screen or just off it. Everyone else on the floor keeps their place but isn't posed or drawn; that's most of them.
   public void Show(Body b, float dt, bool near = true) {
     if (near != seen) { seen = near; foreach (var s in skins) s.enabled = near; }
+    shadow.gameObject.SetActive(near && b.fade > 0.6); shadow.position = Space3.At(b.pos, 0.03); shadow.localScale = Vector3.one * (float)(b.r * 3.4);
     bool down = b is Enemy { down: > 0 };
     var turn = Space3.Face(b.yaw); if (down) turn *= Quaternion.Euler(-80, 0, 0);
     go.transform.SetPositionAndRotation(Space3.At(b.pos, b.lift), Quaternion.Slerp(go.transform.rotation, turn, 1 - Mathf.Exp(-14 * dt)));
@@ -85,12 +86,12 @@ public class Actor {
 
   // Falls over and sinks into the floor. True once it's gone.
   public bool Die(float dt) {
-    if (deadT < 0) { deadT = 0; Paint(tint * 0.6f); }
+    if (deadT < 0) { deadT = 0; Paint(tint * 0.6f); shadow.gameObject.SetActive(false); }
     deadT += dt; float k = Mathf.Clamp01(deadT / 0.45f); var t = go.transform;
     if (deadT < 0.5f) t.Rotate(-170 * dt * (1 - k * 0.4f), 0, 0, UnityEngine.Space.Self); else t.position += Vector3.down * (dt * height * 0.8f);
     return deadT > 2;
   }
-  public void Remove() { if (graph.IsValid()) graph.Destroy(); Object.Destroy(go); }
+  public void Remove() { if (graph.IsValid()) graph.Destroy(); Object.Destroy(go); if (shadow) Object.Destroy(shadow.gameObject); }
 }
 
 // Keeps a model on screen for every body in the simulation.

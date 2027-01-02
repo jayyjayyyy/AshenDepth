@@ -13,6 +13,9 @@ public class Stage {
     Light Lamp(string name, Color c, float power, float range) { var l = new GameObject(name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.intensity = power; l.range = range; return l; }
     lantern = Lamp("Lantern", new Color(1, .82f, .62f), 26, 13); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
     RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.fog = false;
+    // Something for metal to reflect: warm light from above, dark below. Without it armor is nearly black.
+    var glow = new Cubemap(8, TextureFormat.RGBA32, false); foreach (var side in new[] { CubemapFace.PositiveX, CubemapFace.NegativeX, CubemapFace.PositiveY, CubemapFace.NegativeY, CubemapFace.PositiveZ, CubemapFace.NegativeZ }) for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) glow.SetPixel(side, x, y, Color.Lerp(new Color(.12f, .11f, .14f), new Color(.62f, .52f, .44f), side == CubemapFace.PositiveY ? 1 : side == CubemapFace.NegativeY ? 0 : 1 - y / 7f));
+    glow.Apply(); RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom; RenderSettings.customReflectionTexture = glow;
   }
   public static GameObject Prop(string name, Vector3 at, float size = 1, Transform parent = null) {
     if (!files.TryGetValue(name, out var f)) files[name] = f = Resources.Load<GameObject>($"web/props/{name}");

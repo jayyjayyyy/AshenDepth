@@ -334,7 +334,7 @@ public static class Rules {
   }
 
   static readonly Dictionary<string, string> Short = new() { ["atk"] = "ATK", ["def"] = "DEF", ["hp"] = "HP", ["mp"] = "MP", ["crit"] = "CRIT", ["speed"] = "SPD" };
-  public static string StatText(Dictionary<string, double> stats) => string.Join("  ", stats.Select(s => $"{(s.Value < 0 ? "−" : "+")}{Math.Abs(s.Value):0.##}{(s.Key == "crit" ? "%" : "")} {Short[s.Key]}"));
+  public static string StatText(Dictionary<string, double> stats) => string.Join(" · ", stats.Select(s => $"{(s.Value < 0 ? "−" : "+")}{Math.Abs(s.Value):0.##}{(s.Key == "crit" ? "%" : "")} {Short[s.Key]}"));
 
   // ---------- enemies ----------
   public static (double hp, double atk, double xp, double gold) Scale(int floor) { double f = floor - 1; return (1 + 0.28 * f + 0.016 * f * f, 1 + 0.17 * f + 0.008 * f * f, 1 + 0.15 * f, 1 + 0.2 * f); }

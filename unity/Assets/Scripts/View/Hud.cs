@@ -99,8 +99,8 @@ public class Hud : VisualElement {
   public void Refresh(float dt) {
     var h = G.hero; var s = G.stats;
     Fill(hp, h.hp / s.hp, $"{System.Math.Ceiling(h.hp)} / {s.hp:0}"); Fill(mp, h.mp / s.mp, $"{System.Math.Floor(h.mp)} / {s.mp:0}"); Fill(xp, h.xp / Rules.XpToNext(h.level), "");
-    level.text = $"Level {h.level}   Floor {G.floor}   {h.gold:0} gold   {h.embers:0} embers{(h.skillPoints > 0 ? $"   +{h.skillPoints} skill" : "")}"; hurt.style.opacity = Mathf.Max(0.4f - (float)G.p.hurtT, h.hp < s.hp * 0.25 ? 0.35f + Mathf.Sin(Time.time * 5) * 0.15f : 0);
-    bool boss = G.boss is { asleep: false, dead: false }; bossName.parent.style.visibility = boss || G.streak >= 5 ? Visibility.Visible : Visibility.Hidden; bossBar.visible = bossName.visible = boss; if (boss) { bossName.text = G.boss.name; Fill(bossBar, G.boss.hp / G.boss.maxHp, $"{G.boss.hp:0}"); } streak.text = G.streak >= 5 ? $"{G.streak} streak  x{Rules.StreakMul(G.streak)}" : "";
+    level.text = $"Level {h.level} · Floor {G.floor} · {h.gold:0} gold · {h.embers:0} embers{(h.skillPoints > 0 ? $" · +{h.skillPoints} skill" : "")}"; hurt.style.opacity = Mathf.Max(0.4f - (float)G.p.hurtT, h.hp < s.hp * 0.25 ? 0.35f + Mathf.Sin(Time.time * 5) * 0.15f : 0);
+    bool boss = G.boss is { asleep: false, dead: false }; bossName.parent.style.visibility = boss || G.streak >= 5 ? Visibility.Visible : Visibility.Hidden; bossBar.visible = bossName.visible = boss; if (boss) { bossName.text = G.boss.name; Fill(bossBar, G.boss.hp / G.boss.maxHp, $"{G.boss.hp:0}"); } streak.text = G.streak >= 5 ? $"{G.streak} streak · x{Rules.StreakMul(G.streak)}" : "";
     void Show(Pad p, string id) {
       p.style.display = id == null ? DisplayStyle.None : DisplayStyle.Flex; if (id == null) return; if (p.shown != id) { p.shown = id; Pic(p.icon, "icons/" + id); }
       double left = G.Left(id), cost = G.Cost(id); p.cool.style.height = Length.Percent(left > 0 ? (float)System.Math.Min(1, left / System.Math.Max(0.1, G.Cooldown(id))) * 100 : 0); p.count.text = left > 0.95 ? $"{System.Math.Ceiling(left)}" : ""; p.icon.style.opacity = h.mp < cost ? 0.35f : 1;
