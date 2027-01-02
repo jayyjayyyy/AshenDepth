@@ -1,0 +1,46 @@
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+// Starts the game, runs the simulation every frame and points the camera.
+public class Boot : MonoBehaviour {
+  public Game game; public Camera eye; public Menus menus; public Sounds sounds; Hud hud; Actors actors; Fx fx; Stage stage; VisualElement root; Rect safe; Vector3 look;
+
+  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)] static void Go() => new GameObject("Ashen Depths").AddComponent<Boot>();
+
+  void Start() {
+    Application.targetFrameRate = 60; Screen.sleepTimeout = SleepTimeout.NeverSleep;
+    eye = Camera.main; eye.transform.rotation = Quaternion.LookRotation(new Vector3(0, -13, 9.5f)); actors = new Actors(); fx = new Fx(); stage = new Stage(); sounds = new Sounds(transform);
+    var doc = gameObject.AddComponent<UIDocument>(); doc.panelSettings = Resources.Load<PanelSettings>("Panel"); root = doc.rootVisualElement; root.styleSheets.Add(Resources.Load<StyleSheet>("style")); root.AddToClassList("root");
+    hud = new Hud(this); menus = new Menus(this); root.Add(hud); root.Add(menus); hud.style.display = DisplayStyle.None; menus.Title();
+  }
+
+  public void Play(Hero h) {
+    Leave(); game = new Game(); game.show = Cue; game.save = hero => Saves.Save(hero, game.rested); game.feat = (stat, n, best) => { foreach (var news in Saves.Feat(stat, n, best)) game.Banner(news, ""); };
+    hud.style.display = DisplayStyle.Flex; menus.Close(); game.Start(h); hud.Focus();
+  }
+  public void Leave() { if (game != null) Clean(); game = null; hud.style.display = DisplayStyle.None; }
+  void Clean() { actors.Clear(); fx.Clear(); hud.Clear(); }
+
+  void Cue(Cue c) {
+    switch (c.kind) {
+      case "floor": Clean(); stage.Build(game); look = Space3.At(game.p.pos); break;
+      case "sound": sounds.Play(c.text, c.a); break;
+      case "mood": sounds.Mood(c.text); break;
+      case "relics": menus.Relics(c.list); break;
+      case "dead": menus.Death(); break;
+      default: hud.Say(c); fx.Cue(c); break;
+    }
+  }
+
+  void Update() {
+    if (Screen.safeArea != safe) { safe = Screen.safeArea; float k = 720f / Screen.height; root.style.paddingLeft = safe.x * k; root.style.paddingRight = (Screen.width - safe.xMax) * k; root.style.paddingTop = (Screen.height - safe.yMax) * k; root.style.paddingBottom = safe.y * k; }
+    if (game == null) return; float dt = Mathf.Min(Time.deltaTime, 0.05f);
+    if (!menus.Open) { hud.Steer(); game.Update(dt); if (game == null) return; }
+    else dt = 0;
+    stage.Update(dt); fx.Update(game, dt); actors.Show(new Body[] { game.p }.Where(p => !game.p.dead).Concat(game.foes).Concat(game.allies.Where(a => a.Alive)), dt);
+    look = Vector3.Lerp(look, Space3.At(game.p.pos), 1 - Mathf.Exp(-9 * dt)); eye.transform.position = look + new Vector3(0, 14, -9.5f) + Random.insideUnitSphere * (fx.shake * 0.6f); sounds.Hear(game.p.pos); hud.Refresh(dt);
+  }
+  // Phones close apps without warning, so the floor is saved as it starts; here we only open the menu.
+  void OnApplicationPause(bool away) { if (away && game != null && !menus.Open && !game.p.dead) menus.Pause(); }
+}

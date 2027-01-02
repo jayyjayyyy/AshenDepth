@@ -1,0 +1,69 @@
+// Runs in the browser for tools/unity-assets.mjs. Each function returns one file as base64.
+import * as THREE from "three";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { Avatar, ensureModels } from "../src/game/models.js";
+import { loadProp } from "../src/game/props.js";
+import { textures } from "../src/game/textures.js";
+import { sfx, SOUND_NAMES } from "../src/game/sfx.js";
+import { Music } from "../src/game/music.js";
+
+const base64 = (buf) => new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.readAsDataURL(new Blob([buf])); });
+const glb = async (root, animations = []) => {
+  root.traverse((o) => { if (o.isMesh) for (const k in o.material) if (o.material[k]?.isTexture) o.material[k].userData.mimeType = o.material.transparent || o.material.alphaTest ? "image/png" : "image/jpeg"; });
+  return base64(await new GLTFExporter().parseAsync(root, { binary: true, animations, maxTextureSize: 1024 }));
+};
+
+// One metre tall, feet on the floor, weapons in hand. An attack's name ends in the moment its blow lands: "attack@0.53".
+export async function model(key) {
+  await ensureModels([key]);
+  const a = new Avatar(key, 1 / 1.25), body = a.body, clips = [];
+  if (!a.mixer) throw new Error(`${key} did not load`);
+  a.mixer.stopAllAction();
+  const add = (clip, name) => { if (clip) { const c = clip.clone(); c.name = name; clips.push(c); } };
+  add(a.anim.idle, "idle"); add(a.anim.run, "run"); if (a.anim.walk !== a.anim.run) add(a.anim.walk, "walk");
+  for (const k of ["attack", "attack_alt", "skill"]) if (a.anim.attacks[k]) add(a.anim.attacks[k].full, `${k}@${a.anim.attacks[k].strike.toFixed(3)}`);
+  body.traverse((o) => { if (o.isMesh) o.material.emissiveIntensity = Math.min(1, o.material.emissiveIntensity); });
+  // A wrapper keeps every clip's path the same however many things sit beside the body.
+  const root = new THREE.Scene(); body.name ||= "body"; root.add(body); const mark = new THREE.Object3D(); mark.name = "mark"; root.add(mark);
+  return glb(root, clips);
+}
+export async function prop(key) { const s = new THREE.Scene(), m = (await loadProp(key)).clone(); m.name = "body"; s.add(m); return glb(s); }
+
+export async function stone() {
+  const t = textures(), all = {};
+  for (const k of ["floor", "wall", "cap"]) for (const [as, map] of [["", t[k].map], ["_n", t[k].normalMap]]) all[k + as] = map.image.toDataURL("image/png").split(",")[1];
+  return all;
+}
+
+// ---------- sound: the same recipes, played into a file ----------
+const RATE = 44100;
+function offline(seconds, channels) {
+  const c = new OfflineAudioContext(channels, Math.ceil(seconds * RATE), RATE); let now = 0;
+  Object.defineProperty(c, "state", { value: "running" }); Object.defineProperty(c, "currentTime", { get: () => now });
+  return [c, (t) => { now = t; }];
+}
+function wav(chans, from, to) {
+  const n = to - from, d = new DataView(new ArrayBuffer(44 + n * 2 * chans.length)), str = (at, s) => [...s].forEach((ch, i) => d.setUint8(at + i, ch.charCodeAt(0)));
+  str(0, "RIFF"); d.setUint32(4, d.byteLength - 8, true); str(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, chans.length, true);
+  d.setUint32(24, RATE, true); d.setUint32(28, RATE * 2 * chans.length, true); d.setUint16(32, 2 * chans.length, true); d.setUint16(34, 16, true); str(36, "data"); d.setUint32(40, n * 2 * chans.length, true);
+  for (let i = 0; i < n; i++) chans.forEach((ch, k) => d.setInt16(44 + (i * chans.length + k) * 2, Math.max(-1, Math.min(1, ch[from + i])) * 32767, true));
+  return base64(d.buffer);
+}
+export const soundNames = () => SOUND_NAMES;
+export async function sound(name) {
+  const [c] = offline(6, 1), s = Object.create(sfx);
+  Object.assign(s, { ctx: c, vol: 1, last: new Map(), voices: 0, plucks: new Map(), pendingSamples: [], debug: true }); s.setup(c); s.play(name, null, { pitch: 1 });
+  const d = (await c.startRendering()).getChannelData(0); let end = d.length; while (end > 2000 && Math.abs(d[end - 1]) < 0.002) end--;
+  return wav([d], 0, end);
+}
+// The drone never stops; the boss drums play over it. Both loop without a click.
+export async function music(mood) {
+  const calm = mood === "calm", step = 60 / (mood === "enraged" ? 132 : 104), length = calm ? 40 : step * 32, fade = calm ? 4 : 0, [c, at] = offline(length + fade, 2);
+  const AC = window.AudioContext, every = window.setInterval; window.AudioContext = function () { return c; }; window.setInterval = () => 0;
+  const m = new Music(); m.settings.music = true; m.start(); window.AudioContext = AC; window.setInterval = every;
+  m.bus.gain.cancelScheduledValues(0); m.bus.gain.value = 0.6;
+  if (!calm) { m.tone(1, 0, 0.01, 0.0001, 0); const drums = c.createGain(); m.bus.disconnect(); m.bus = drums; drums.gain.value = 0.6; drums.connect(c.destination); m.mood = mood; m.nextBeat = 0.0001; for (let t = 0; t < length - 0.3; t += 0.1) { at(t); m.tickDrums(); } }
+  const b = await c.startRendering(), chans = [0, 1].map((k) => b.getChannelData(k)), n = Math.floor(length * RATE), f = fade * RATE;
+  for (const d of chans) for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i] * Math.sqrt(k) + d[n + i] * Math.sqrt(1 - k); }
+  return wav(chans, 0, n);
+}

@@ -57,3 +57,5 @@ unity/Tests/bin/
 unity/Tests/obj/
 unity/Assets/StreamingAssets/
 unity/Assets/Resources/web/
+unity/Tests/View/bin/
+unity/Tests/View/obj/

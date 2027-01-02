@@ -41,10 +41,11 @@ static class Tests {
     }
   }
 
+  static readonly HashSet<string> heard = new();
   // Plays by itself, as every hero, and checks that nothing breaks.
   static string Play(string cls, string mode, int floors, int seed) {
     var luck = new Rng(seed); var g = new Game(luck); var h = Rules.NewHero(cls); h.mode = mode; var seen = new HashSet<string>(); int wins = 0;
-    g.show = c => { seen.Add(c.kind); if (c.kind == "relics") g.TakeRelic(c.list[0]); };
+    g.show = c => { seen.Add(c.kind); if (c.kind == "sound") heard.Add(c.text); if (c.kind == "relics") g.TakeRelic(c.list[0]); };
     g.Start(h);
     for (int f = 1; f <= floors; f++) {
       if (g.floor != f) throw new Exception($"on floor {g.floor}, expected {f}");
@@ -86,6 +87,8 @@ static class Tests {
     Console.WriteLine(bad == 0 ? $"rules: all {got.Count} results match the web version" : $"rules: {bad} of {want.Length} differ");
     foreach (var c in Data.ClassOrder) Console.WriteLine(Play(c, null, 13, 11));
     Console.WriteLine(Play("necromancer", "rush", 16, 5)); Console.WriteLine(Play("knight", "daily", 7, 6));
+    const string sounds = "unity/Assets/Resources/web/sounds"; // only there after `npm run unity:assets`
+    if (Directory.Exists(sounds)) foreach (var s in heard.OrderBy(x => x)) if (!Directory.EnumerateFiles(sounds, SoundNames.File(s) + "*").Any()) { bad++; Console.WriteLine($"no sound for {s}"); }
     return bad == 0 ? 0 : 1;
   }
 }

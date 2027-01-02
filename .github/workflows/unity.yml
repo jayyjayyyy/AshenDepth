@@ -1,0 +1,101 @@
+# The Unity version (folder unity/). Every pull request that touches it: runs the game's own rules and plays all the
+# heroes without graphics, then compiles everything against Unity 6.7 itself. Neither needs a Unity account.
+#
+# The Android app needs one: add the repository secrets UNITY_EMAIL and UNITY_PASSWORD (Settings > Secrets and
+# variables > Actions) for a free Unity Personal account. Until they're there, that job skips itself.
+name: Unity
+
+on:
+  pull_request:
+    paths: ["unity/**", "tools/unity-*", "tools/export-unity-data.mjs", "src/data/**", ".github/workflows/unity.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unity-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: unityci/editor:ubuntu-6000.7.0f1-android-4.0.0
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The C# tables match the web version's
+        run: |
+          npm ci
+          node tools/export-unity-data.mjs
+          git diff --exit-code unity/Assets/Scripts/Core/Data.g.cs
+      - name: Rules, and every hero playing by themselves
+        run: dotnet run --project unity/Tests
+      - name: Make room for Unity
+        run: sudo rm -rf /usr/share/swift /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - name: Compile against Unity 6.7
+        run: |
+          docker pull -q "$IMAGE"
+          id=$(docker create "$IMAGE")
+          docker cp -q "$id:/opt/unity/Editor/Data/Managed" managed || { docker run --rm "$IMAGE" find / -name "UnityEngine.CoreModule.dll" -not -path "/proc/*"; exit 1; }
+          docker run --rm "$IMAGE" sh -c 'cat /opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/com.unity.render-pipelines.universal/package.json' | grep '"version"' || true
+          dotnet build unity/Tests/View -p:Managed="$PWD/managed/UnityEngine" -v q
+
+  android:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    steps:
+      - name: Is there a Unity account to build with?
+        id: account
+        run: |
+          if [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No Android app was built: the secrets UNITY_EMAIL and UNITY_PASSWORD aren't set."; fi
+      - if: steps.account.outputs.ready
+        uses: actions/checkout@v4
+      - if: steps.account.outputs.ready
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Models, sounds and icons from the web version
+        if: steps.account.outputs.ready
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run unity:assets
+      - name: Make room for Unity
+        if: steps.account.outputs.ready
+        run: sudo rm -rf /usr/share/swift /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL ~/.cache/ms-playwright
+      - name: Build
+        if: steps.account.outputs.ready
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_B64: ${{ secrets.ASHEN_KEYSTORE_BASE64 }}
+          ASHEN_KEYSTORE_PASSWORD: ${{ secrets.ASHEN_KEYSTORE_PASSWORD }}
+          ASHEN_KEY_ALIAS: ${{ secrets.ASHEN_KEY_ALIAS }}
+          ASHEN_KEY_PASSWORD: ${{ secrets.ASHEN_KEY_PASSWORD }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo/unity -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_NUMBER -e KEYSTORE_B64 -e ASHEN_KEYSTORE_PASSWORD -e ASHEN_KEY_ALIAS -e ASHEN_KEY_PASSWORD "$IMAGE" bash -c '
+            set -e
+            if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > /tmp/ashen.jks; export ASHEN_KEYSTORE_FILE=/tmp/ashen.jks; fi
+            client=$(find /opt/unity -name Unity.Licensing.Client -type f | head -1)
+            "$client" --activate-ulf --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" --include-personal
+            trap "\"$client\" --return-ulf || true" EXIT
+            unity-editor -batchmode -nographics -quit -projectPath . -buildTarget Android -executeMethod Setup.Android -logFile -'
+      - if: steps.account.outputs.ready
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshenDepthsUnity-apk
+          path: unity/Build/AshenDepthsUnity.apk

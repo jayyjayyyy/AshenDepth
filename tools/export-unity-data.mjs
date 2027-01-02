@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 globalThis.window = { addEventListener() {} }; globalThis.document = { addEventListener() {} };
 const warn = console.warn; console.warn = () => {}; // models.js grumbles about having no canvas
-const [A, C, I, F, D, R, S, RM, AS, EL, AC, TR, G] = await Promise.all(["data/abilities", "data/classes", "data/items", "data/enemies", "data/difficulty", "data/relics", "data/shrines", "game/runmods", "data/ascension", "data/elites", "data/achievements", "data/trader", "game/game"].map((f) => import(`../src/${f}.js`)));
+const [A, C, I, F, D, R, S, RM, AS, EL, AC, TR, G, SFX] = await Promise.all(["data/abilities", "data/classes", "data/items", "data/enemies", "data/difficulty", "data/relics", "data/shrines", "game/runmods", "data/ascension", "data/elites", "data/achievements", "data/trader", "game/game", "game/sfx"].map((f) => import(`../src/${f}.js`)));
 console.warn = warn;
 
 const MAPS = new Set(["mods", "stats", "base", "foes"]); // stat name → number
@@ -61,6 +61,14 @@ table("GearSet", { Sets: Object.fromEntries(Object.entries(I.SETS).map(([k, s]) 
 table("Feat", { Achievements: AC.ACHIEVEMENTS });
 strings("GearTypes", I.GEAR_TYPES); strings("StatLabel", C.STAT_LABEL);
 strings("BossOrder", F.BOSS_ORDER); strings("CardOrder", C.CARD_ORDER); strings("ClassOrder", C.CLASS_ORDER); strings("PokeLines", TR.POKE_LINES);
+
+// The sound each ability and monster makes: its recorded clip if it has one, otherwise the synthesized one.
+const has = new Set(SFX.SOUND_NAMES), sounds = {};
+for (const c of C.CLASS_ORDER) for (const a of [C.CLASSES[c].basic, ...C.CLASSES[c].abilities, C.CLASSES[c].legendary, ...C.skillTree(c).flatMap((n) => [n.unlock, n.unlock2])].filter(Boolean)) {
+  const type = A.ABILITIES[a].effects[0].type; sounds[a] = SFX.clipFor(c, a, type)?.type ?? SFX.ABILITY_SFX[a] ?? SFX.DEFAULT_SFX[type]; sounds[`${a}_hit`] = SFX.IMPACT_SFX[a] ?? "hit";
+}
+for (const m of Object.keys(F.MOBS)) for (const [what, other] of [["attack", SFX.clipFor(m)?.type ?? "swing"], ["aggro", "growl"], ["die", "enemy_die"]]) if (!has.has(`${m}_${what}`)) sounds[`${m}_${what}`] = other;
+strings("SoundFor", sounds);
 
 const decl = [...classes].map(([n, f]) => `public class ${n} { ${[...f].map(([k, t]) => `public ${t} ${id(k)};`).join(" ")} }`).join("\n");
 writeFileSync(new URL("../unity/Assets/Scripts/Core/Data.g.cs", import.meta.url), `// Made by tools/export-unity-data.mjs from src/data. Don't edit: change the tables there and run it again.\nusing System.Collections.Generic;\n\n${decl}\n\npublic static class Data {\n${out.join("\n")}\n}\n`);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.Serialization;
 
 // The game's rules, with no Unity in them, so they can be tested anywhere (see unity/Tests).
 // Ported from src/game/rng.js, progression.js, runmods.js, streak.js and src/data/items.js.
@@ -27,7 +28,7 @@ public class Item {
   public string id, slot, rarity, name, type, summon, set, sig;
   public Dictionary<string, double> stats = new(), baseStats;
   public double value, price; public int floor, plus; public bool mythic;
-  public string Title => plus > 0 ? $"{name} +{plus}" : name;
+  [IgnoreDataMember] public string Title => plus > 0 ? $"{name} +{plus}" : name;
 }
 
 public class RunStats { public double time, dmgDealt, dmgTaken, biggestHit, gold, embers; public int kills, minis, bosses, shrines, trials, potions, bestStreak; public string killer; }
@@ -43,8 +44,8 @@ public class Hero {
   public Dictionary<string, Item> worn = new();
   public Timed kindle, triumph;
   public RunStats run = new();
-  public ClassDef Class => Data.Classes[classId];
-  public Difficulty Diff => Data.Difficulties[difficulty];
+  [IgnoreDataMember] public ClassDef Class => Data.Classes[classId];
+  [IgnoreDataMember] public Difficulty Diff => Data.Difficulties[difficulty];
   public Item Worn(string slot) => worn.TryGetValue(slot, out var i) ? i : null;
   public bool Has(string relic) => relics.Contains(relic);
 }
