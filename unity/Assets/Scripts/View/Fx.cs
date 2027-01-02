@@ -21,7 +21,7 @@ public class Fx {
     var main = sparks.main; main.loop = true; main.maxParticles = 600; main.gravityModifier = 0.9f; main.simulationSpace = ParticleSystemSimulationSpace.World;
     var emission = sparks.emission; emission.enabled = false; var fade = sparks.sizeOverLifetime; fade.enabled = true; fade.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, 0));
     sparks.GetComponent<ParticleSystemRenderer>().sharedMaterial = Make(1, Soft); sparks.Play();
-    fire = Cloud("Fire", 500, sparks, new(0, 1), new(0.25f, 0.8f), new(1, 0)); ash = Cloud("Ash", 160, sparks, new(0, 0), new(0.3f, 1), new(1, 0));
+    fire = Cloud("Fire", 500, sparks, new(0, 1), new(0.25f, 0.8f), new(1, 0)); var hotter = Make(1, Soft); hotter.color = new Color(3.2f, 2.5f, 2); fire.GetComponent<ParticleSystemRenderer>().sharedMaterial = hotter; /* bright enough to bloom, or the lamp beside it washes it out */ ash = Cloud("Ash", 160, sparks, new(0, 0), new(0.3f, 1), new(1, 0));
   }
   // Soft glowing specks that grow and fade: curve points over their life.
   ParticleSystem Cloud(string name, int most, ParticleSystem like, Keyframe a, Keyframe b, Keyframe c) {
@@ -32,7 +32,7 @@ public class Fx {
   // Flames on everything that burns, and ash hanging in the air around you: glowing in a forge, pale on a frozen floor.
   void Air(Game g, float dt, List<(Vector3 at, float size, Color color)> fires) {
     for (burn += dt * 30; burn >= 1; burn--) foreach (var (at, size, color) in fires) {
-      var off = Random.insideUnitSphere * (0.13f * size); off.y = 0; fire.Emit(new ParticleSystem.EmitParams { position = at + off, velocity = -off * 1.6f + Vector3.up * (Random.Range(1, 1.9f) * Mathf.Sqrt(size)), startColor = Color.Lerp(color, new Color(1, .82f, .45f), Random.value * 0.45f) * 0.9f, startSize = Random.Range(0.22f, 0.48f) * size, startLifetime = Random.Range(0.28f, 0.6f) }, 1);
+      var off = Random.insideUnitSphere * (0.13f * size); off.y = 0; fire.Emit(new ParticleSystem.EmitParams { position = at + off, velocity = -off * 1.6f + Vector3.up * (Random.Range(1, 1.9f) * Mathf.Sqrt(size)), startColor = Color.Lerp(color, new Color(1, .82f, .45f), Random.value * 0.45f) * 0.9f, startSize = Random.Range(0.35f, 0.75f) * size, startLifetime = Random.Range(0.28f, 0.6f) }, 1);
       if (Random.value < 0.03f) sparks.Emit(new ParticleSystem.EmitParams { position = at, velocity = Random.insideUnitSphere + Vector3.up * 3.4f, startColor = color, startSize = 0.07f, startLifetime = 1.1f }, 1);
     }
     var you = Space3.At(g.p.pos); bool hot = g.theme == "forge" || g.bossLocked && !g.bossDead;

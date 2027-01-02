@@ -8,6 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
 
 // Makes everything in the project that isn't code: graphics settings, stone, the one scene. Run it from the menu
@@ -18,7 +19,7 @@ public static class Setup {
   [MenuItem("Ashen Depths/Set up")]
   public static void Prepare() {
     if (!Directory.Exists(Res + "web")) throw new Exception("No art yet. Run `npm run unity:assets` in the repo first.");
-    Graphics(); Textures(); Stone(); Models();
+    Graphics(); Textures(); Stone(); Fonts(); Models();
     var panel = Asset<PanelSettings>(Res + "Panel.asset"); panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Res + "ui.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1280, 720); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = 1; EditorUtility.SetDirty(panel);
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");
@@ -48,6 +49,15 @@ public static class Setup {
     foreach (var type in new[] { "RenderPipelineUtils", "Materials.MaterialGenerator" }) Type.GetType($"GLTFast.{type}, glTFast", true).GetMethod("ResetStaticsOnLoad", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
     foreach (var f in blank) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
     blank = Blank(); if (blank.Length > 0) throw new Exception($"{blank.Length} models would be invisible or have no compressed pictures, such as {blank[0]}.");
+  }
+  // The style sheet needs finished font assets. Given a plain font file, Unity makes one on first use, but not while it prepares
+  // text in the background, and a screen full of text (the title) then stays blank.
+  static void Fonts() {
+    foreach (var name in new[] { "Cinzel-Bold", "Inter-Medium" }) {
+      string path = $"{Res}fonts/{name} SDF.asset"; if (AssetDatabase.LoadAssetAtPath<FontAsset>(path)) continue;
+      var f = FontAsset.CreateFontAsset(AssetDatabase.LoadAssetAtPath<Font>($"{Res}fonts/{name}.ttf")); AssetDatabase.CreateAsset(f, path); f.material.name = name + " material"; f.atlasTexture.name = name + " atlas"; AssetDatabase.AddObjectToAsset(f.material, f); AssetDatabase.AddObjectToAsset(f.atlasTexture, f); EditorUtility.SetDirty(f);
+    }
+    AssetDatabase.SaveAssets(); AssetDatabase.ImportAsset(Res + "style.uss", ImportAssetOptions.ForceUpdate); // it was read before they were there
   }
   static void Textures() {
     foreach (var file in new[] { "floor", "wall", "cap" }) if (AssetImporter.GetAtPath($"{Res}web/textures/{file}_n.png") is TextureImporter n && n.textureType != TextureImporterType.NormalMap) { n.textureType = TextureImporterType.NormalMap; n.SaveAndReimport(); }
