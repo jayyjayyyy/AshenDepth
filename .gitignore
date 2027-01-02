@@ -46,3 +46,14 @@ public/animated-splash.mp4
 # Browser test output (tests/browser)
 playwright-report/
 test-results/
+
+# Unity
+unity/Library/
+unity/Temp/
+unity/Logs/
+unity/UserSettings/
+unity/Build/
+unity/Tests/bin/
+unity/Tests/obj/
+unity/Assets/StreamingAssets/
+unity/Assets/Resources/web/
