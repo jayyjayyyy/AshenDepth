@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-// What you find on a floor: stairs, bonfire, trader, traps, puzzle rooms, shrine, trial, cracked wall, and the Ash Hunter.
-// shortcut: no secret vault, Mythic Sanctum, lore notes or merchant demon yet (the trader always becomes Mordecai). Port secret.js, sanctum.js and merchant-demon for those.
+// What you find on a floor: stairs, bonfire, trader, traps, puzzle rooms, shrine, trial, cracked wall, and the Ash Hunter. Secrets.cs has the hidden chambers.
 public class Prop { public string kind; public V pos; public double yaw, t; public bool on, used; public uint color; } // on: lit, raised, open
 public class Trapline { public Hazard h; public List<Prop> parts = new(); public double t; public int dir = 1; public readonly Dictionary<object, double> hit = new(); }
 public class PuzzleRoom { public Puzzle p; public Prop chest, pedestal; public List<Prop> spots = new(); public string state = "idle"; public List<int> order; public int step, shown, on = -1, wave; public double t; }
@@ -17,10 +16,10 @@ public partial class Game {
   Prop Put(string kind, V at, uint color = 0) { var x = new Prop { kind = kind, pos = at, color = color }; props.Add(x); return x; }
 
   void SetUpPlaces() {
-    props.Clear(); lines.Clear(); puzzles.Clear(); stairs = fire = trader = shady = shrine = trial = null; frostAt = null; frostT = 16; placeT = 0; trialState = null; trialWave = hunters = crackHits = 0; ash = 0; ashLimit = 0;
+    props.Clear(); lines.Clear(); puzzles.Clear(); stairs = fire = trader = shady = shrine = trial = null; frostAt = null; frostT = 16; placeT = 0; trialState = null; trialWave = hunters = crackHits = 0; ash = 0; ashLimit = 0; stage = null; note = pile = null;
     var rng = new Rng(seed + floor * 7 + 3);
     if (map.rest) {
-      p.pos = Level.Center(map.start); fire = Put("bonfire", Level.Center(map.bonfire)); stairs = Put("stairs", Level.Center(map.stairs)); stairs.on = true; trader = Put("trader", Level.Center(map.trader));
+      p.pos = Level.Center(map.start); fire = Put("bonfire", Level.Center(map.bonfire)); stairs = Put("stairs", Level.Center(map.stairs)); stairs.on = true; if (floor != 5 || !hero.run.demonSlain) trader = Put("trader", Level.Center(map.trader)); // slain, he stays dead for the run
       stock = Rules.TraderStock(rng, floor, hero.classId); foreach (var it in stock) it.price = Rules.Round(it.price * asc["tradePrice"]);
       return;
     }
@@ -48,6 +47,7 @@ public partial class Game {
     }
     if (map.shrine != null) { shrine = Put("shrine", Level.Center(map.shrine)); shrineId = rng.Pick(Data.Shrines.Keys.Concat(Data.Offerings.Keys).ToList()); }
     if (map.challenge != null) { trial = Put("trial", Level.Center(map.challenge)); trialState = "ready"; }
+    SetUpSecrets(); SetUpFinds(rng);
     if (map.crack != null) foreach (var t in map.crack.plug) Put("crack", Level.Center(t));
     if (skippedFire && map.Normal().Where(r => r != map.shrine && r.puzzle == null).ToList() is { Count: > 0 } free) {
       shady = Put("shady", Level.Center(rng.Pick(free))); shadyStock = Rules.ShadyStock(rng, floor, hero.classId); shadyDeal = true; foes.RemoveAll(e => !e.big && e.pos.To(shady.pos) < 6);
@@ -57,7 +57,7 @@ public partial class Game {
   }
 
   void UpdatePlaces(double dt) {
-    placeT += dt;
+    placeT += dt; UpdateSecrets(dt); UpdateFinds();
     if (!map.rest && !bossLocked && boss != null) { var t = Level.TileAt(p.pos); var b = map.boss; if (t.x > b.x && t.x < b.x + b.w - 1 && t.y > b.y && t.y < b.y + b.h - 1) LockBoss(); }
     if (ashLimit > 0 && !bossLocked && !bossDead && (ash += dt) >= ashLimit) { ash = 0; ashLimit = 75; hunters++; Hunter(); }
     foreach (var l in lines) Trapped(l, dt);
@@ -185,6 +185,7 @@ public partial class Game {
     if (Near(shady, 3.2)) return ("The Ashmonger", null, "shady");
     if (Near(shrine, 2.6) && !shrine.used) return (Deal.name, null, "shrine");
     if (Near(trial, 2.6) && trialState == "ready") return ("Begin the trial", () => { trialState = "fighting"; trialT = 1.2; level.Shut(map.challengeGates, true); Banner("Trial of the Depths", "Survive 3 waves"); }, null);
+    if (Near(note, 2.2)) return ("Read the note", ReadNote, null); if (SecretNearby() is { } secret) return secret;
     foreach (var z in puzzles) {
       if (z.p.type == "runes" && z.state is "idle" or "input" && Near(z.pedestal, 2.2)) return ("Read the runes", () => { z.order = new(); while (z.order.Count < z.p.length) { int n = luck.Int(0, 3); if (z.order.Count == 0 || z.order[^1] != n) z.order.Add(n); } z.state = "showing"; z.shown = 0; z.t = 0.5; z.on = -1; foreach (var s in z.spots) s.on = false; }, null);
       if (z.p.type == "braziers" && z.state != "solved" && z.spots.FirstOrDefault(s => !s.on && Near(s, 2.2)) is { } b) return ("Light the brazier", () => { b.on = true; b.t = z.p.burn; Sound("fire"); }, null);
@@ -216,9 +217,9 @@ public partial class Game {
   }
 
   // Hit the trader three times...
-  void PokeTrader() {
-    var d = trader.pos - p.pos; if (bossLocked || d.Length > 3.5 || d.Unit.Dot(p.face) < 0.5) return;
+  void PokeTrader(bool shot = false) {
+    var d = trader.pos - p.pos; if (bossLocked || time - pokeT < 0.25 || !shot && (d.Length > 3.5 || d.Unit.Dot(p.face) < 0.5)) return; // one attack counts once, however many arrows it has
     if (time - pokeT > 6) pokes = 0; pokeT = time; if (++pokes < 3) { Say($"Trader: \"{Data.PokeLines[pokes - 1]}\""); return; }
-    boss = SpawnBig("boss", "hoarder", trader.pos); boss.asleep = false; boss.aggro = true; boss.cd = 1.5; props.Remove(trader); trader = null; bossLocked = true; bossDead = bossHurtMe = false; show(new Cue { kind = "mood", text = "boss" }); Banner(boss.name, "\"Everything's for sale. Including you.\"");
+    if (floor == 5) TurnDemon(); else StartFight(SpawnBig("boss", "hoarder", trader.pos), "\"Everything's for sale. Including you.\"");
   }
 }

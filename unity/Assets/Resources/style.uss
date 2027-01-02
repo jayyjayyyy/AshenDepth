@@ -10,7 +10,7 @@
 .btn { background-color: rgb(48, 36, 32); color: var(--text); border-width: 2px; border-color: var(--line); border-radius: 10px; min-height: 56px; padding: 6px 18px; margin: 5px; font-size: 20px; white-space: normal; transition-property: scale; transition-duration: 80ms; }
 .btn:active { scale: 0.96; }
 .btn:disabled { opacity: 0.45; }
-.btn:focus { border-color: var(--ember); }
+.btn:focus, .card:focus, .portrait:focus { border-color: var(--ember); }
 .main { background-color: rgb(150, 62, 20); border-color: var(--ember); }
 .on { border-color: var(--ember); background-color: rgb(82, 44, 24); }
 .shade { background-color: rgba(4, 3, 4, 0.72); align-items: center; justify-content: center; padding: 14px; }

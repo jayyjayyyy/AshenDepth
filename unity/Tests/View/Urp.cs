@@ -8,7 +8,8 @@ namespace UnityEngine.Rendering {
   public class Volume : MonoBehaviour { public bool isGlobal; public VolumeProfile sharedProfile; }
 }
 namespace UnityEngine.Rendering.Universal {
-  public class UniversalRendererData : ScriptableObject { }
+  public enum RenderingMode { Forward, Deferred, ForwardPlus }
+  public class UniversalRendererData : ScriptableObject { public RenderingMode renderingMode; }
   public class UniversalRenderPipelineAsset : RenderPipelineAsset { public int maxAdditionalLightsCount, msaaSampleCount; public bool supportsHDR; public float renderScale; public static UniversalRenderPipelineAsset Create(UniversalRendererData d = null) => null; protected override RenderPipeline CreatePipeline() => null; }
   public class UniversalAdditionalCameraData : MonoBehaviour { public bool renderPostProcessing; }
   public static class CameraExtensions { public static UniversalAdditionalCameraData GetUniversalAdditionalCameraData(this Camera c) => null; }

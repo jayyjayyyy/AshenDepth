@@ -18,16 +18,19 @@ public class Actor {
   static readonly int Tint = Shader.PropertyToID("baseColorFactor");
   static readonly Dictionary<string, (GameObject body, AnimationClip[] clips)> files = new();
   readonly GameObject go; readonly Renderer[] skins; readonly Material[][] own; readonly Dictionary<string, Move> moves = new();
-  PlayableGraph graph; AnimationMixerPlayable mixer; MaterialPropertyBlock block; readonly Color tint; readonly float height;
-  string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, flashT, deadT = -1, clock = Random.value * 5; int swings, flashes; Color flash; bool ghost;
+  PlayableGraph graph; AnimationMixerPlayable mixer; MaterialPropertyBlock block; Color tint; string tinted; readonly float height; readonly Cloth cloth; readonly List<TrailRenderer> trails = new();
+  string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, attackHit, flashT, deadT = -1, clock = Random.value * 5; int swings, flashes; Color flash; bool ghost;
 
   public Actor(Body b) {
     if (!files.TryGetValue(b.model, out var f)) files[b.model] = f = (Resources.Load<GameObject>($"web/models/{b.model}"), Resources.LoadAll<AnimationClip>($"web/models/{b.model}"));
     go = f.body ? Object.Instantiate(f.body) : GameObject.CreatePrimitive(PrimitiveType.Capsule); go.name = b.model;
     skins = go.GetComponentsInChildren<Renderer>(); own = skins.Select(s => s.sharedMaterials).ToArray(); foreach (var s in skins) if (s is SkinnedMeshRenderer m) m.updateWhenOffscreen = true; // their rest-pose bounds can be off, which would hide them
     height = (float)b.height; swings = b.swings; flashes = b.flashes; block = new MaterialPropertyBlock();
-    tint = b.tint switch { null => Color.white, "golden" => new Color(3, 2.1f, .5f), "ash" => new Color(.6f, .45f, .38f), "risen" => new Color(.66f, .94f, .77f), "broken" => new Color(.6f, .6f, .7f), "swift" => new Color(1.3f, 1.3f, .6f), "explosive" => new Color(1.7f, .8f, .4f), "vampiric" => new Color(1.6f, .5f, .6f), "shielded" => new Color(.6f, .9f, 1.7f), _ => new Color(.8f, .7f, 1) };
-    Paint(tint);
+    Dye(b.tint); cloth = new Cloth(go.transform);
+    foreach (var w in go.GetComponentsInChildren<Transform>()) if (w.name.StartsWith("held-weapon") && w.GetComponentInChildren<Renderer>() is { } blade && blade && !blade.transform.name.Contains("shield")) {
+      var tip = new GameObject("tip").transform; tip.SetParent(blade.transform, false); tip.localPosition = new Vector3(0, blade.localBounds.max.y, 0); var t = tip.gameObject.AddComponent<TrailRenderer>();
+      t.sharedMaterial = Fx.Glow; t.time = 0.14f; t.minVertexDistance = 0.08f; t.startWidth = 0.32f; t.endWidth = 0; t.startColor = new Color(1, .88f, .7f, .55f); t.endColor = new Color(1, .6f, .3f, 0); t.emitting = false; trails.Add(t);
+    }
     if (f.clips.Length == 0) return;
     var animator = go.GetComponentInChildren<Animator>(true); if (!animator) animator = go.AddComponent<Animator>(); // the importer puts it where the clips' paths start
     animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
@@ -40,6 +43,10 @@ public class Actor {
     AnimationPlayableOutput.Create(graph, "pose", animator).SetSourcePlayable(mixer); graph.Play();
   }
 
+  void Dye(string how) {
+    tinted = how; tint = how switch { null => Color.white, "golden" => new Color(3, 2.1f, .5f), "ash" => new Color(.6f, .45f, .38f), "risen" => new Color(.66f, .94f, .77f), "broken" => new Color(.6f, .6f, .7f), "swift" => new Color(1.3f, 1.3f, .6f), "explosive" => new Color(1.7f, .8f, .4f), "vampiric" => new Color(1.6f, .5f, .6f), "shielded" => new Color(.6f, .9f, 1.7f), "shady" => new Color(.55f, .45f, .7f), "echo" => new Color(.75f, .55f, 1.3f), _ => new Color(.8f, .7f, 1) };
+    Paint(tint);
+  }
   void Paint(Color c) { foreach (var s in skins) { if (c == Color.white) s.SetPropertyBlock(null); else { block.SetColor(Tint, c); s.SetPropertyBlock(block); } } }
 
   public void Show(Body b, float dt) {
@@ -49,15 +56,17 @@ public class Actor {
     go.transform.localScale = Vector3.one * (float)(b.height * Bigger * b.scale);
     if (b.swings != swings) { swings = b.swings; Strike(b.move, Mathf.Max(0.05f, (float)b.strikeIn)); }
     if (b.flashes != flashes) { flashes = b.flashes; flash = Space3.Rgb(b.flash) * 2.5f; flashT = 0.12f; }
+    if (b.tint != tinted) Dye(b.tint);
     if (flashT > 0) { flashT -= dt; Paint(flashT > 0 ? Color.Lerp(tint, flash + tint, flashT / 0.12f) : tint); }
     if (b.fade < 0.6 != ghost) { ghost = !ghost; for (int i = 0; i < skins.Length; i++) skins[i].sharedMaterials = ghost ? own[i].Select(_ => Fx.Ghost).ToArray() : own[i]; }
-    Pose(down ? null : b.moving ? "run" : "idle", dt);
+    Pose(down ? null : b.moving ? "run" : "idle", dt); bool swing = attack != null && attackT > attackHit - 0.2f && attackT < attackHit + 0.14f; foreach (var t in trails) t.emitting = swing;
+    if (cloth.Any && dt > 0) cloth.Swing(dt, !down && !ghost && skins.Any(r => r.isVisible));
   }
   // Speeds the clip up or slows it down so the blow lands exactly when the simulation says it does.
   void Strike(string how, float hitIn) {
     string name = how == "skill" && moves.ContainsKey("skill") ? "skill" : Random.value < 0.5f && moves.ContainsKey("attack_alt") ? "attack_alt" : "attack";
     if (!moves.TryGetValue(name, out var m)) return;
-    attack = name; attackT = 0; attackSpeed = Mathf.Clamp(m.strike / hitIn, 0.5f, 2.2f); attackAt = Mathf.Max(0, m.strike - hitIn * attackSpeed); attackWait = Mathf.Max(0, hitIn - (m.strike - attackAt) / attackSpeed);
+    attack = name; attackT = 0; attackHit = hitIn; attackSpeed = Mathf.Clamp(m.strike / hitIn, 0.5f, 2.2f); attackAt = Mathf.Max(0, m.strike - hitIn * attackSpeed); attackWait = Mathf.Max(0, hitIn - (m.strike - attackAt) / attackSpeed);
     attackEnd = hitIn + Mathf.Max(0.15f, Mathf.Min(0.45f, (m.length - m.strike) / attackSpeed));
   }
   void Pose(string want, float dt) {

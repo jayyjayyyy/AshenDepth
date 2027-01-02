@@ -70,7 +70,7 @@ public partial class Game {
   public void Start(Hero h) {
     hero = h; rush = h.mode == "rush"; asc = Rules.Ascension(h); p = null;
     seed = h.mode == "daily" ? Rules.DailySeed(DateTime.Now.ToString("yyyy-MM-dd")) : Math.Floor(luck.Next() * 1e9);
-    Enter(h.floor, true);
+    if (h.mode == "daily") feat("dailyRuns", 1, false); Enter(h.floor, true);
   }
 
   public void Enter(int n, bool fresh = false) {
@@ -79,7 +79,7 @@ public partial class Game {
     foes.Clear(); allies.Clear(); shots.Clear(); zones.Clear(); traps.Clear(); souls.Clear(); drops.Clear(); timers.Clear();
     hero.floor = floor = n; time = 0; slowMo = hitStop = 0; streak = 0; streakT = rampageT = 0; critHealT = -9; sigT = -99;
     bossLocked = bossDead = bossHurtMe = rested = relicDue = false; boss = null;
-    map = Floor.Make(n, seed + n * 1013); level = new Level(map);
+    map = Floor.Make(n, seed + n * 1013, !rush && Floor.VaultFloors(seed).Contains(n), !rush && Floor.SanctumFloors(seed).Contains(n)); level = new Level(map);
     curse = Rules.RollCurse(seed, n, map.rest); theme = rush ? null : Rules.RollTheme(seed, n, map.rest);
     p = new Player { model = "player_" + hero.classId, height = 1.85, hand = hand };
     Refresh();
@@ -91,7 +91,7 @@ public partial class Game {
     if (wolves > 0) Wolves(wolves);
     level.Reveal(p.pos); level.UpdateFlow(p.pos);
     int up = Rules.GainXp(hero, 0, n); if (up > 0) LevelUp(up);
-    if (hero.mode == null) { save(hero); feat("deepest", n, true); if (n == Rules.GoalFloor) feat("goal", hero.ascension + 1, true); }
+    if (hero.mode == null) { save(hero); feat("deepest", n, true); if (n == Rules.GoalFloor) feat("ascension", hero.ascension + 1, true); }
     show(new Cue { kind = "floor" }); show(new Cue { kind = "mood", text = "calm" });
   }
 
@@ -236,7 +236,7 @@ public partial class Game {
     }
     if (o.shatter > 0 && e.slow > 0) k *= o.shatter;
     double bonus = own ? stats.Talent("critDmg") + stats.mods["critBonus"] : 0;
-    double dmg = Math.Max(1, raw * Rand(0.9, 1.1) * (weak ? 2.2 + bonus : crit ? 1.75 + bonus : 1) * k * (Curse.enemyTaken > 0 ? Curse.enemyTaken : 1) * (50 / (50 + e.armor)));
+    double dmg = Math.Max(1, raw * Rand(0.9, 1.1) * (weak ? 2.2 + bonus : crit ? 1.75 + bonus : 1) * k * (own ? Ward(e) : 1) * (Curse.enemyTaken > 0 ? Curse.enemyTaken : 1) * (50 / (50 + e.armor)));
     if (own) { hero.run.dmgDealt += Math.Min(dmg, Math.Max(0, e.hp)); hero.run.biggestHit = Math.Max(hero.run.biggestHit, Rules.Round(dmg)); }
     if (own && crit) {
       if (stats.Talent("critHeal") > 0 && time - critHealT > 0.25) { critHealT = time; Heal(stats.hp * stats.Talent("critHeal")); }
@@ -350,7 +350,7 @@ public partial class Game {
     for (int i = shots.Count - 1; i >= 0; i--) {
       if (i >= shots.Count) continue;
       var s = shots[i]; double step = s.speed * dt; s.pos += s.dir * step; s.left -= step; bool done = s.left <= 0 || level.IsWall(s.pos);
-      if (done && s.mine && !s.ally) HitCrack(s.pos, 0.6 + s.blast);
+      if (done && s.mine && !s.ally) HitCrack(s.pos, 0.6 + s.blast); if (floor == 5 && trader != null && s.mine && !s.ally && trader.pos.To(s.pos) < 0.75 + s.r) PokeTrader(true);
       if (!done && s.mine) foreach (var e in foes.ToList()) {
         if (e.asleep || e.pos.To(s.pos) >= e.r + s.r + 0.25 || !s.hit.Add(e)) continue;
         if (s.blast > 0) { done = true; break; }

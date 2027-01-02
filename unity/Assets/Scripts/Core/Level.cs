@@ -24,7 +24,9 @@ public class Level {
   readonly HashSet<int> shut = new(); readonly int[] flow; int flowFrom = -1;
   static readonly (int x, int y)[] Four = { (1, 0), (-1, 0), (0, 1), (0, -1) }, Eight = { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1) };
 
-  public Level(Floor map) { this.map = map; seen = new bool[map.open.Length]; flow = new int[map.open.Length]; crackOpen = map.crack == null; if (!crackOpen) Shut(map.crack.plug, true); }
+  public Level(Floor map) { this.map = map; seen = new bool[map.open.Length]; flow = new int[map.open.Length]; crackOpen = map.crack == null; if (!crackOpen) Shut(map.crack.plug, true); foreach (var a in map.annexes) Shut(a.seal, true); }
+  // Has this part of the floor been opened up? See Floor.Secret.
+  public bool Shown(int secret) => secret == 0 || (secret == 1 ? crackOpen : map.annexes[secret - 2].open);
   public static V Center(int x, int y) => new(x * Size + 1, y * Size + 1);
   public static V Center(Tile t) => Center(t.x, t.y);
   public static V Center(Room r) => Center(r.cx, r.cy);
@@ -89,7 +91,7 @@ public class Level {
   }
 
   public void Reveal(V p) {
-    var t = TileAt(p); bool Secret(int i) => !crackOpen && map.hidden[i];
+    var t = TileAt(p); bool Secret(int i) => !Shown(map.Secret(i));
     for (int y = t.y - 6; y <= t.y + 6; y++) for (int x = t.x - 6; x <= t.x + 6; x++) {
       if (x < 0 || y < 0 || x >= map.size || y >= map.size || (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y) > 36) continue;
       if (!Secret(y * map.size + x)) seen[y * map.size + x] = true;

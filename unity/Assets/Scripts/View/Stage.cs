@@ -5,7 +5,8 @@ using UnityEngine;
 // The dungeon itself: floor, walls, gates, torches, and the things standing in the rooms.
 public class Stage {
   const float High = 3.2f; const int Lights = 6; // phones manage a handful of lamps, so they follow the torches nearest to you
-  Transform root; Game g; GameObject gates, challengeGates, crackRoom; readonly List<Vector3> torches = new(); readonly List<Light> lamps = new(); readonly Dictionary<Prop, GameObject> shown = new(); readonly Light lantern;
+  Transform root; Game g; GameObject gates, challengeGates; readonly Dictionary<int, GameObject> secret = new(); // by Floor.Secret
+  readonly List<Vector3> torches = new(); readonly List<Light> lamps = new(); readonly Dictionary<Prop, GameObject> shown = new(); readonly Light lantern;
   static readonly Dictionary<string, GameObject> files = new(); static readonly (int x, int y)[] Four = { (1, 0), (-1, 0), (0, 1), (0, -1) };
 
   public Stage() {
@@ -19,37 +20,37 @@ public class Stage {
   }
 
   public void Build(Game game) {
-    g = game; if (root) { Object.Destroy(root.gameObject); Resources.UnloadUnusedAssets(); } root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); gates = challengeGates = crackRoom = null;
+    g = game; if (root) { Object.Destroy(root.gameObject); Resources.UnloadUnusedAssets(); } root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); secret.Clear(); gates = challengeGates = null;
     var m = g.map; var rng = new System.Random((int)(g.seed % 1000000) + m.number); var theme = g.theme != null ? Data.Themes[g.theme] : null; var stone = theme != null ? Space3.Rgb((uint)theme.stone) : Color.white;
     RenderSettings.ambientLight = m.rest ? new Color(.34f, .27f, .22f) : new Color(.2f, .19f, .23f);
     Material Mat(string name, Color c) { var mat = new Material(Resources.Load<Material>("Stone/" + name)); mat.SetColor("_BaseColor", c * stone); return mat; }
     var red = new Color(1, .74f, .68f); var warm = m.rest ? new Color(1, .88f, .74f) : Color.white;
     var parts = new Dictionary<string, Quads>(); Quads Part(string k) => parts.TryGetValue(k, out var q) ? q : parts[k] = new Quads();
     bool Boss(int x, int y) => m.boss != null && x >= m.boss.x - 1 && x <= m.boss.x + m.boss.w && y >= m.boss.y - 1 && y <= m.boss.y + m.boss.h;
-    bool Hid(int x, int y) => m.hidden[y * m.size + x];
+    int Hid(int x, int y) => m.Open(x, y) ? m.Secret(y * m.size + x) : 0;
     for (int y = -1; y <= m.size; y++) for (int x = -1; x <= m.size; x++) {
       var c = Space3.At(Level.Center(x, y));
-      if (m.Open(x, y)) { Part(Hid(x, y) ? "floor hidden" : Boss(x, y) ? "floor boss" : "floor").Flat(c, rng.Next(4)); continue; }
-      bool top = false, hidden = true; string zone = Boss(x, y) ? " boss" : "";
-      for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) if (m.Open(x + ox, y + oy)) { top = true; hidden &= Hid(x + ox, y + oy); }
-      if (!top) continue; if (hidden) zone = " hidden";
+      if (m.Open(x, y)) { Part(Hid(x, y) > 0 ? "floor " + Hid(x, y) : Boss(x, y) ? "floor boss" : "floor").Flat(c, rng.Next(4)); continue; }
+      bool top = false; int hidden = 99; string zone = Boss(x, y) ? " boss" : "";
+      for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) if (m.Open(x + ox, y + oy)) { top = true; hidden = Mathf.Min(hidden, Hid(x + ox, y + oy)); }
+      if (!top) continue; if (hidden > 0) zone = " " + hidden;
       Part("cap" + zone).Flat(c + Vector3.up * High, rng.Next(4));
       foreach (var (ox, oy) in Four) {
         if (!m.Open(x + ox, y + oy)) continue;
         Part("wall" + zone).Side(c, new Vector3(ox, 0, -oy), High);
-        if (!hidden && !m.Open(x + oy, y + ox) && !m.Open(x - oy, y - ox) && (x * 7 + y * 13) % 4 == 0 && !m.rooms.Any(r => x == r.cx || y == r.cy)) Prop("carved_pillar", c + new Vector3(ox, 0, -oy), 1, root);
+        if (hidden == 0 && !m.Open(x + oy, y + ox) && !m.Open(x - oy, y - ox) && (x * 7 + y * 13) % 4 == 0 && !m.rooms.Any(r => x == r.cx || y == r.cy)) Prop("carved_pillar", c + new Vector3(ox, 0, -oy), 1, root);
       }
     }
-    crackRoom = new GameObject("Behind the crack"); crackRoom.transform.SetParent(root, false);
+    Transform Group(string zone) { if (!int.TryParse(zone, out int k)) return root; if (!secret.TryGetValue(k, out var go)) { secret[k] = go = new GameObject("Secret " + k); go.transform.SetParent(root, false); } return go.transform; }
     foreach (var (name, q) in parts) {
-      var go = new GameObject(name); go.transform.SetParent(name.EndsWith("hidden") ? crackRoom.transform : root, false);
+      var go = new GameObject(name); go.transform.SetParent(Group(name.Split(' ').Last()), false);
       go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); go.AddComponent<MeshRenderer>().sharedMaterial = Mat(name.Split(' ')[0], name.EndsWith("boss") ? red : warm);
     }
     foreach (var r in m.rooms) foreach (var (x, y, nx, ny) in new[] { (r.cx, r.y - 1, 0, 1), (r.cx, r.y + r.h, 0, -1), (r.x - 1, r.cy, 1, 0), (r.x + r.w, r.cy, -1, 0) }) {
       if (m.Open(x, y) || r.kind == "crack" || (r != m.boss && !m.rest && rng.NextDouble() < 0.35)) continue;
       var at = Space3.At(Level.Center(x, y)) + new Vector3(nx * 1.05f, 1.9f, -ny * 1.05f); Prop("torch", at, 1, root).transform.rotation = Quaternion.LookRotation(new Vector3(nx, 0, -ny)); torches.Add(at + new Vector3(nx, 0, -ny) * 0.35f + Vector3.up * 0.5f);
     }
-    for (int i = m.open.Count(o => o) / 30; i > 0; i--) { int k = rng.Next(m.open.Length); if (m.open[k] && !m.hidden[k]) Prop(rng.Next(3) switch { 0 => "bone_scatter", 1 => "cave_fungi", _ => "mineral_outcrop" }, Space3.At(Level.Center(k % m.size, k / m.size)) + new Vector3((float)rng.NextDouble() - .5f, 0, (float)rng.NextDouble() - .5f) * 1.4f, 0.65f, root).transform.Rotate(0, rng.Next(360), 0); }
+    for (int i = m.open.Count(o => o) / 30; i > 0; i--) { int k = rng.Next(m.open.Length); if (m.open[k] && m.Secret(k) == 0) Prop(rng.Next(3) switch { 0 => "bone_scatter", 1 => "cave_fungi", _ => "mineral_outcrop" }, Space3.At(Level.Center(k % m.size, k / m.size)) + new Vector3((float)rng.NextDouble() - .5f, 0, (float)rng.NextDouble() - .5f) * 1.4f, 0.65f, root).transform.Rotate(0, rng.Next(360), 0); }
     gates = Gates(m.gates); challengeGates = Gates(m.challengeGates);
   }
   GameObject Gates(List<Tile> tiles) {
@@ -64,27 +65,30 @@ public class Stage {
     foreach (var at in torches.OrderBy(t => (t - you).sqrMagnitude).Take(Lights)) { lamps[n].enabled = true; lamps[n].transform.position = at; lamps[n++].intensity = 14 + Mathf.PerlinNoise(Time.time * 5, n * 9) * 6; }
     for (; n < Lights; n++) lamps[n].enabled = false;
     void Slide(GameObject door, List<Tile> tiles) { if (tiles.Count > 0) door.transform.position = Vector3.MoveTowards(door.transform.position, g.level.IsWall(Level.Center(tiles[0])) ? Vector3.zero : Vector3.down * 3.4f, dt * 9); }
-    Slide(gates, g.map.gates); Slide(challengeGates, g.map.challengeGates); crackRoom.SetActive(g.level.crackOpen);
+    Slide(gates, g.map.gates); Slide(challengeGates, g.map.challengeGates); foreach (var (k, go) in secret) go.SetActive(g.level.Shown(k));
     foreach (var p in g.props) { if (!shown.TryGetValue(p, out var go)) shown[p] = go = Place(p); Move(p, go, dt); }
     foreach (var p in shown.Keys.Where(k => !g.props.Contains(k)).ToList()) { Object.Destroy(shown[p]); shown.Remove(p); }
   }
   GameObject Place(Prop p) {
     var at = Space3.At(p.pos);
-    if (p.kind == "crack") { var box = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.Destroy(box.GetComponent<Collider>()); box.transform.SetParent(root, false); box.transform.position = at + Vector3.up * High / 2; box.transform.localScale = new Vector3(2, High, 2); var m = new Material(Resources.Load<Material>("Stone/wall")); m.SetColor("_BaseColor", new Color(1.1f, .8f, .6f)); box.GetComponent<MeshRenderer>().sharedMaterial = m; return box; }
+    if (p.kind is "crack" or "seal") { var box = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.Destroy(box.GetComponent<Collider>()); box.transform.SetParent(root, false); box.transform.position = at + Vector3.up * High / 2; box.transform.localScale = new Vector3(2, High, 2); var m = new Material(Resources.Load<Material>("Stone/wall")); m.SetColor("_BaseColor", new Color(1.1f, .8f, .6f)); box.GetComponent<MeshRenderer>().sharedMaterial = m; if (p.kind == "seal") Fx.Orb(box.transform, 0.53f, 0.22f, Space3.Rgb(p.color)); return box; }
     if (p.kind is "trader" or "shady") { var a = new Actor(new Body { model = "trader", tint = p.kind == "shady" ? "shady" : null }); var body = new Body { model = "trader", pos = p.pos }; var holder = new GameObject(p.kind); holder.transform.SetParent(root, false); holder.AddComponent<Standing>().Set(a, body); return holder; }
-    string file = p.kind switch { "stairs" => "teleporter", "vent" => "ventgrate", "pool" => null, "saw" => "sawblade", "plate" => "arrowplate", "cursed" => "chest", "rune" => "runeplate", "trial" => "brazier", _ => p.kind };
+    string file = p.kind switch { "stairs" => "teleporter", "vent" => "ventgrate", "pool" => null, "saw" => "sawblade", "plate" => "arrowplate", "cursed" => "chest", "rune" => "runeplate", "trial" or "pillar" => "brazier", "dial" or "tablet" => "pedestal", "portal" => "teleporter", "note" => "scroll", "embers" => null, _ => p.kind };
     var go = file != null ? Prop(file, at, 1, root) : new GameObject("pool"); go.transform.SetParent(root, true); go.transform.position = at;
+    if (p.kind is "dial" or "tablet" or "pillar") Fx.Orb(go.transform, 1.9f, 0.45f, Space3.Rgb(p.color)); if (p.kind == "tablet") Prop("scroll", at + Vector3.up * 1.1f, 1, go.transform); if (p.kind == "embers") Fx.Orb(go.transform, 0.8f, 0.7f, Space3.Rgb(p.color)); if (p.kind == "note") { go.transform.position = at + Vector3.up * 0.9f; Fx.Orb(go.transform, 0, 0.8f, new Color(1, .85f, .55f, .18f)); }
     if (p.kind == "pool") { var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Object.Destroy(disc.GetComponent<Collider>()); disc.transform.SetParent(go.transform, false); disc.transform.localScale = new Vector3((float)p.t * 2, 0.02f, (float)p.t * 2); var m = new Material(Resources.Load<Material>("Stone/cap")); m.SetColor("_BaseColor", g.theme == "frozen" ? new Color(.5f, .8f, 1) : new Color(.35f, .5f, .25f)); m.SetFloat("_Smoothness", 0.85f); disc.GetComponent<MeshRenderer>().sharedMaterial = m; }
-    if (p.kind is "stairs" or "bonfire" or "brazier" or "trial" or "rune" or "cursed" or "shrine" or "vent") {
+    if (p.kind is "pillar" or "portal" or "embers" or "stairs" or "bonfire" or "brazier" or "trial" or "rune" or "cursed" or "shrine" or "vent") {
       var l = new GameObject("Light").AddComponent<Light>(); l.transform.SetParent(go.transform, false); l.transform.localPosition = Vector3.up * 1.2f; l.type = LightType.Point; l.range = p.kind == "bonfire" ? 12 : 5; l.intensity = 0;
-      l.color = p.kind switch { "stairs" => new Color(.5f, .8f, 1), "cursed" => new Color(.7f, .3f, 1), "shrine" => new Color(1, .25f, .35f), "rune" => Space3.Rgb(p.color), _ => new Color(1, .55f, .2f) };
+      l.color = p.kind switch { "stairs" => new Color(.5f, .8f, 1), "cursed" => new Color(.7f, .3f, 1), "shrine" => new Color(1, .25f, .35f), _ when p.color != 0 => Space3.Rgb(p.color), _ => new Color(1, .55f, .2f) };
     }
     return go;
   }
   void Move(Prop p, GameObject go, float dt) {
     bool lit = p.kind switch { "stairs" => p.on || g.bossDead, "bonfire" or "cursed" => true, "shrine" or "trial" => !p.used, _ => p.on };
-    if (go.GetComponentInChildren<Light>() is { } l && l) l.intensity = Mathf.MoveTowards(l.intensity, lit ? p.kind == "bonfire" ? 40 : 14 : p.kind == "vent" ? (float)p.t * 5 : 0, dt * 60);
+    if (go.GetComponentInChildren<Light>() is { } l && l) { l.intensity = Mathf.MoveTowards(l.intensity, lit ? p.kind == "bonfire" ? 40 : 14 : p.kind == "vent" ? (float)p.t * 5 : 0, dt * 60); l.enabled = l.intensity > 0 && (go.transform.position - lantern.transform.position).sqrMagnitude < 500; } // only the lamps you could see
     switch (p.kind) {
+      case "seal": go.transform.position = Space3.At(p.pos, Mathf.MoveTowards(go.transform.position.y, p.on ? -High / 2 - 0.3f : High / 2, dt * 2.2f)); break;
+      case "note": case "portal": go.transform.Rotate(0, dt * (p.on ? 240 : 40), 0); break;
       case "spikes": go.transform.position = Space3.At(p.pos, Mathf.MoveTowards(go.transform.position.y, p.t == 0 ? -0.75f : p.t < 1 ? -0.5f : 0, dt * 8)); break;
       case "saw": go.transform.position = Space3.At(p.pos); go.transform.Rotate(0, 720 * dt, 0); break;
       case "chest": case "cursed": if (p.on) go.transform.localScale = Vector3.MoveTowards(go.transform.localScale, new Vector3(1, 0.7f, 1), dt); break;

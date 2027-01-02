@@ -3,10 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 
 // Floor layouts and where traps go. Ported from src/world/dungeon.js and hazards-plan.js: same seed, same floor.
-// shortcut: no secret vaults or Mythic Sanctums yet, so floors that have one on the web differ here. Port placeSecret and placeSanctum for those.
 
 public struct Tile { public int x, y; public Tile(int x, int y) { this.x = x; this.y = y; } }
-public class Room { public int index, x, y, w, h, cx, cy; public string kind = "normal", puzzle; public bool seen; public bool Holds(int tx, int ty) => tx >= x && tx < x + w && ty >= y && ty < y + h; }
+public class Room { public int index, x, y, w, h, cx, cy; public string kind = "normal", puzzle; public bool seen, host; // host: a hidden chamber is sealed off behind one of its walls
+  public bool Holds(int tx, int ty) => tx >= x && tx < x + w && ty >= y && ty < y + h; }
+// A chamber behind a seal: the seal is the corridor's first three tiles, and side points from the host room into it.
+public class Annex { public Room room; public List<Tile> seal; public Tile side; public HashSet<int> tiles; public bool open; public int from, line; }
+public class Clue { public int dial, of = -1; public string kind; public Tile at; public bool chained; } // kind: is, same or next; of: the dial it refers to
+public class Vault { public Annex way; public List<Tile> dials; public List<Clue> clues; public int[] code; }
+public class SanctumPlan { public Annex outer, inner; public List<Tile> pillars, plates; public List<int> order; public int[] sequence; } // pillars and plates go by colour
 public class Crack { public Room room; public List<Tile> plug; }
 
 public class Floor {
@@ -14,19 +19,24 @@ public class Floor {
   public int number, size; public bool rest;
   public bool[] open, hidden; public int[] roomOf;
   public List<Room> rooms; public Room start, boss, mini, challenge, shrine;
-  public List<Tile> gates = new(), challengeGates = new(); public Crack crack;
+  public List<Tile> gates = new(), challengeGates = new(); public Crack crack; public Vault vault; public SanctumPlan sanctum; public readonly List<Annex> annexes = new();
   public Tile bonfire, trader, stairs;
 
   public bool Open(int x, int y) => x >= 0 && y >= 0 && x < size && y < size && open[y * size + x];
   static readonly (int x, int y)[] Dirs = { (1, 0), (-1, 0), (0, 1), (0, -1) };
 
   public static bool IsRest(int floor) => floor % 5 == 0;
-  public static Floor Make(int floor, double seed) => IsRest(floor) ? Rest(floor) : new Floor { number = floor }.Dig(new Rng(seed));
+  public static Floor Make(int floor, double seed, bool vault = false, bool sanctum = false) => IsRest(floor) ? Rest(floor) : new Floor { number = floor }.Dig(new Rng(seed), vault, sanctum);
+  // Which floors of a run hide a vault (every 5-10 floors, half the time) or a sanctum (every 10-20). Never a rest floor.
+  public static List<int> VaultFloors(double run) { var r = new Rng(run * 13 + 5); var o = new List<int>(); for (int f = r.Int(5, 10); f <= 300; f += r.Int(5, 10)) if (r.Next() < 0.5) o.Add(IsRest(f) ? f + 1 : f); return o; }
+  public static List<int> SanctumFloors(double run) { var r = new Rng(run * 31 + 17); var o = new List<int>(); for (int f = r.Int(6, 14); f <= 300; f += r.Int(10, 20)) o.Add(IsRest(f) ? f + 1 : f); return o; }
+  // 0: in the open. 1: behind the cracked wall. 2 and up: in annexes[n - 2].
+  public int Secret(int tile) { if (hidden[tile]) return 1; for (int k = 0; k < annexes.Count; k++) if (annexes[k].tiles.Contains(tile)) return k + 2; return 0; }
 
   Floor Blank(int n) { size = n; open = new bool[n * n]; hidden = new bool[n * n]; roomOf = Enumerable.Repeat(-1, n * n).ToArray(); return this; }
   void Carve(Room r) { for (int y = r.y; y < r.y + r.h; y++) for (int x = r.x; x < r.x + r.w; x++) { open[y * size + x] = true; roomOf[y * size + x] = r.index; } }
 
-  Floor Dig(Rng rng) {
+  Floor Dig(Rng rng, bool wantVault, bool wantSanctum) {
     Blank(Grid * Cell);
     int want = Math.Min(8 + number / 2, 14);
     // 1. Random walk over the cell grid.
@@ -71,6 +81,8 @@ public class Floor {
     var others = Normal(); var far = others.Where(r => dist[r.index] >= 2).ToList();
     mini = rng.Pick(far.Count > 0 ? far : others); mini.kind = "miniboss";
     gates = Doors(boss);
+    if (wantSanctum) sanctum = DigSanctum(rng, cells, chosen); else if (wantVault) vault = DigVault(rng, cells, chosen);
+    if (sanctum != null) annexes.AddRange(new[] { sanctum.outer, sanctum.inner }); else if (vault != null) annexes.Add(vault.way);
     var spare = Normal();
     if (number >= 2 && spare.Count >= 2 && rng.Next() < 0.6) { challenge = rng.Pick(spare); challenge.kind = "challenge"; challengeGates = Doors(challenge); }
     spare = Normal();
@@ -78,7 +90,7 @@ public class Floor {
     if (rng.Next() < 0.5) crack = DigCrack(rng, cells, chosen);
     return this;
   }
-  public List<Room> Normal() => rooms.Where(r => r.kind == "normal").ToList();
+  public List<Room> Normal(bool hosts = false) => rooms.Where(r => r.kind == "normal" && (hosts || !r.host)).ToList();
   List<Tile> Doors(Room r) { var o = new List<Tile>(); for (int y = r.y - 1; y <= r.y + r.h; y++) for (int x = r.x - 1; x <= r.x + r.w; x++) if (!r.Holds(x, y) && Open(x, y)) o.Add(new(x, y)); return o; }
   static int[] Steps(int n, List<(int a, int b)> edges) {
     var d = Enumerable.Repeat(int.MaxValue, n).ToArray(); d[0] = 0; var q = new Queue<int>(); q.Enqueue(0);
@@ -86,10 +98,67 @@ public class Floor {
     return d;
   }
 
+  // Plans a chamber in cell (nx, ny) and the straight corridor to it from host. Null if it doesn't fit; nothing is dug yet.
+  Annex Plan(Rng rng, Room host, Func<int, bool> mayTouch, int nx, int ny, int dx, int dy, (int a, int b) wide, (int a, int b) high) {
+    if (nx < 0 || ny < 0 || nx >= Grid || ny >= Grid) return null;
+    bool across = dx != 0; int w = rng.Int(wide.a, wide.b), h = rng.Int(high.a, high.b), x, y;
+    if (across) { x = nx * Cell + rng.Int(2, Cell - w - 2); y = Math.Max(ny * Cell + 1, Math.Min(ny * Cell + Cell - h - 1, host.cy - rng.Int(2, h - 3))); }
+    else { y = ny * Cell + rng.Int(2, Cell - h - 2); x = Math.Max(nx * Cell + 1, Math.Min(nx * Cell + Cell - w - 1, host.cx - rng.Int(2, w - 3))); }
+    int line = across ? host.cy : host.cx, near = across ? y : x, size2 = across ? h : w; if (line < near + 1 || line > near + size2 - 2) return null;
+    int step = dx + dy, from = across ? (dx > 0 ? host.x + host.w : host.x - 1) : dy > 0 ? host.y + host.h : host.y - 1, to = across ? (dx > 0 ? x - 1 : x + w) : dy > 0 ? y - 1 : y + h;
+    if ((to - from) * step < 0 || Math.Abs(to - from) > Cell * 2) return null;
+    var all = new List<Tile>(); for (int t = from; ; t += step) { for (int o = -1; o <= 1; o++) all.Add(across ? new(t, line + o) : new(line + o, t)); if (t == to) break; }
+    var seal = all.Take(3).ToList(); for (int ty = y; ty < y + h; ty++) for (int tx = x; tx < x + w; tx++) all.Add(new(tx, ty));
+    var fresh = new HashSet<int>(all.Select(t => t.y * size + t.x));
+    foreach (var t in all) {
+      if (t.x < 2 || t.y < 2 || t.x >= size - 2 || t.y >= size - 2) return null;
+      for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) { int i = (t.y + oy) * size + t.x + ox; if (open[i] && !fresh.Contains(i) && !mayTouch(i)) return null; }
+    }
+    return new Annex { room = new Room { index = -1, x = x, y = y, w = w, h = h, cx = x + w / 2, cy = y + h / 2, kind = "secret" }, seal = seal, side = new(dx, dy), tiles = fresh, from = from, line = line };
+  }
+  void Dig(Annex a, bool on) { foreach (int i in a.tiles) { open[i] = on; roomOf[i] = on ? -2 : -1; } }
+  static Tile Corner(Rng rng, Room r) { int c = rng.Int(0, 3); return new(c % 2 != 0 ? r.x + r.w - 2 : r.x + 1, c < 2 ? r.y + 1 : r.y + r.h - 2); }
+
+  // A vault behind four dials. Tablets in four other rooms say how to set them; one is chained shut until the mini-boss dies.
+  Vault DigVault(Rng rng, List<Tile> cells, Dictionary<int, int> chosen) {
+    foreach (var host in rng.Shuffle(Normal())) foreach (var (dx, dy) in rng.Shuffle(Dirs.ToList())) {
+      int nx = cells[host.index].x + dx, ny = cells[host.index].y + dy; if (nx < 0 || ny < 0 || nx >= Grid || ny >= Grid || chosen.ContainsKey(ny * Grid + nx)) continue;
+      var way = Plan(rng, host, i => roomOf[i] == host.index, nx, ny, dx, dy, (6, 7), (6, 7)); if (way == null) continue;
+      Dig(way, true); // as on the web: dug even if the tablets then don't fit
+      var dials = new[] { (3, -2), (3, 2), (5, -2), (5, 2) }.Select(d => dx != 0 ? new Tile(way.from - dx * d.Item1, way.line + d.Item2) : new Tile(way.line + d.Item2, way.from - dy * d.Item1)).ToList();
+      var others = rng.Shuffle(rooms.Where(r => r != host && r.kind != "boss" && r.kind != "miniboss").ToList()); if (others.Count < 3) continue;
+      var order = rng.Shuffle(new List<int> { 0, 1, 2, 3 }); var code = new int[4]; var clues = new List<Clue>(); int symbols = Data.SecretSymbols.Length;
+      for (int k = 0; k < 4; k++) {
+        int dial = order[k]; if (k < 2) { code[dial] = rng.Int(0, symbols - 1); clues.Add(new Clue { dial = dial, kind = "is" }); continue; }
+        int of = order[rng.Int(0, k - 1)]; bool same = rng.Next() < 0.5; code[dial] = same ? code[of] : (code[of] + 1) % symbols; clues.Add(new Clue { dial = dial, kind = same ? "same" : "next", of = of });
+      }
+      var where = rng.Shuffle(others.Take(3).Prepend(mini).ToList()); for (int k = 0; k < 4; k++) { clues[k].at = Corner(rng, where[k]); clues[k].chained = where[k] == mini; }
+      host.host = true; return new Vault { way = way, dials = dials, clues = clues, code = code };
+    }
+    return null;
+  }
+  // Two chambers, one behind the other: four soul pillars open the first, four rune plates inside it open the second.
+  SanctumPlan DigSanctum(Rng rng, List<Tile> cells, Dictionary<int, int> chosen) {
+    var ways = Dirs.ToList(); // the web shuffles this one list for both loops, even while going through it, so this does too
+    foreach (var host in rng.Shuffle(Normal())) { rng.Shuffle(ways); for (int way = 0; way < 4; way++) {
+      var (dx, dy) = ways[way]; int ax = cells[host.index].x + dx, ay = cells[host.index].y + dy; if (chosen.ContainsKey(ay * Grid + ax)) continue;
+      var a = Plan(rng, host, i => roomOf[i] == host.index, ax, ay, dx, dy, (8, 9), (8, 9)); if (a == null) continue;
+      foreach (var (ex, ey) in rng.Shuffle(ways).ToList()) {
+        int bx = ax + ex, by = ay + ey; if ((ex == -dx && ey == -dy) || bx < 0 || by < 0 || bx >= Grid || by >= Grid || chosen.ContainsKey(by * Grid + bx)) continue;
+        Dig(a, true); var b = Plan(rng, a.room, a.tiles.Contains, bx, by, ex, ey, (9, 9), (9, 9)); if (b == null) { Dig(a, false); continue; }
+        var others = rng.Shuffle(rooms.Where(r => r != host && r.kind != "boss" && r != rooms[0]).ToList()); if (others.Count < 4) { Dig(a, false); continue; }
+        Dig(b, true); var pillars = others.Take(4).Select(r => Corner(rng, r)).ToList(); var order = rng.Shuffle(new List<int> { 0, 1, 2, 3 });
+        var plates = new[] { (-2, -2), (2, -2), (-2, 2), (2, 2) }.Select(o => new Tile(a.room.cx + o.Item1, a.room.cy + o.Item2)).ToList(); var sequence = new int[5]; for (int k = 0; k < 5; k++) sequence[k] = rng.Int(0, 3);
+        host.host = true; return new SanctumPlan { outer = a, inner = b, pillars = pillars, order = order, plates = plates, sequence = sequence };
+      }
+    } }
+    return null;
+  }
+
   // A small hidden room behind a cracked wall, in an unused cell.
   Crack DigCrack(Rng rng, List<Tile> cells, Dictionary<int, int> chosen) {
     var options = new List<(Room r, int nx, int ny, int dx, int dy)>();
-    foreach (var r in rooms) if (r.kind == "normal") foreach (var (dx, dy) in Dirs) {
+    foreach (var r in Normal()) foreach (var (dx, dy) in Dirs) {
       int nx = cells[r.index].x + dx, ny = cells[r.index].y + dy;
       if (nx >= 0 && ny >= 0 && nx < Grid && ny < Grid && !chosen.ContainsKey(ny * Grid + nx)) options.Add((r, nx, ny, dx, dy));
     }

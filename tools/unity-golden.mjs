@@ -1,6 +1,6 @@
 // What the web version's rules give for fixed seeds. unity/Tests checks that the Unity version gives the same:
 //   node tools/unity-golden.mjs > unity/Tests/golden.txt
-import { generateFloor } from "../src/world/dungeon.js";
+import { generateFloor, vaultFloors, sanctumFloors } from "../src/world/dungeon.js";
 import { planHazards } from "../src/world/hazards-plan.js";
 import { CLASS_ORDER, skillTree } from "../src/data/classes.js";
 import { makeItem, rarityOdds, upgradeItem, upgradeCost, mobDropChance } from "../src/data/items.js";
@@ -20,6 +20,14 @@ for (const floor of [1, 2, 3, 4, 7, 8, 13, 16, 22]) for (let seed = 1; seed <= 4
   const pz = plan.puzzles.map((p) => `${p.type}:${p.room}:${t(p.chest)}`).join("|");
   console.log(`floor ${floor} ${seed} ${hash(tiles)} ${hash(rooms)} ${hash(gates)} ${m.shrineRoom?.index ?? -1} ${m.crack ? 1 : 0} ${hash(hz)} ${hash(pz)}`);
 }
+for (const floor of [6, 8, 13, 17, 22]) for (let seed = 1; seed <= 40; seed++) for (const what of ["secret", "sanctum"]) {
+  const m = generateFloor(floor, seed * 7919 + floor, { [what]: true }), s = m[what], t = (p) => `${p.x},${p.y}`, ts = (l) => l.map(t).join(" ");
+  const way = (a) => `${a.room.x},${a.room.y},${a.room.w},${a.room.h};${ts(a.seal)};${a.side}`;
+  const plan = !s ? "none" : what === "secret" ? [way(s), ts(s.dials), s.code, s.clues.map((c) => `${c.dial}${c.kind}${c.ref ?? -1}@${t(c)}${c.sealed ? 1 : 0}`).join(" ")].join("|")
+    : [way(s.outer), way(s.inner), ts(s.pillars), s.order, ts(s.plates), s.sequence].join("|");
+  console.log(`${what} ${floor} ${seed} ${hash([...m.tiles].join(""))} ${m.shrineRoom?.index ?? -1} ${m.crack ? 1 : 0} ${s ? 1 : 0} ${hash(plan)}`);
+}
+for (let seed = 1; seed <= 40; seed++) console.log(`hidden ${seed} ${[...vaultFloors(seed * 99991)].slice(0, 6)} ${[...sanctumFloors(seed * 99991)].slice(0, 6)}`);
 for (let seed = 1; seed <= 60; seed++) console.log(`run ${seed} ${rollCurse(seed, 7)} ${rollTheme(seed, 7)} ${dailySeed(`2027-01-${seed}`)}`);
 const stats = (s) => ["hp", "mp", "atk", "def", "crit", "speed", "lifesteal", "cdr"].map((k) => n(s[k])).join(" ");
 for (const c of CLASS_ORDER) {

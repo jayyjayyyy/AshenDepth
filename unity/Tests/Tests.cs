@@ -20,6 +20,13 @@ static class Tests {
         _ => $"{string.Join(" ", h.tiles.Select((t, i) => $"{T(t)}@{N(h.phases[i])}"))}:{N(h.period)}" })));
       yield return $"floor {floor} {seed} {Hash(string.Concat(m.open.Select(o => o ? 1 : 0)))} {Hash(string.Join("|", m.rooms.Select(r => $"{r.kind}:{r.x},{r.y},{r.w},{r.h}")))} {Hash(string.Join(" ", m.gates.Select(T)))} {m.shrine?.index ?? -1} {(m.crack != null ? 1 : 0)} {Hash(hz)} {Hash(string.Join("|", plan.puzzles.Select(p => $"{p.type}:{p.room.index}:{T(p.chest)}")))}";
     }
+    foreach (int floor in new[] { 6, 8, 13, 17, 22 }) for (int seed = 1; seed <= 40; seed++) foreach (var what in new[] { "secret", "sanctum" }) {
+      var m = Floor.Make(floor, seed * 7919 + floor, what == "secret", what == "sanctum"); string Ts(IEnumerable<Tile> l) => string.Join(" ", l.Select(T)); string Way(Annex a) => $"{a.room.x},{a.room.y},{a.room.w},{a.room.h};{Ts(a.seal)};{T(a.side)}"; var v = m.vault; var s = m.sanctum;
+      string plan = v != null ? string.Join("|", Way(v.way), Ts(v.dials), string.Join(",", v.code), string.Join(" ", v.clues.Select(c => $"{c.dial}{c.kind}{c.of}@{T(c.at)}{(c.chained ? 1 : 0)}")))
+        : s != null ? string.Join("|", Way(s.outer), Way(s.inner), Ts(s.pillars), string.Join(",", s.order), Ts(s.plates), string.Join(",", s.sequence)) : "none";
+      yield return $"{what} {floor} {seed} {Hash(string.Concat(m.open.Select(o => o ? 1 : 0)))} {m.shrine?.index ?? -1} {(m.crack != null ? 1 : 0)} {(plan != "none" ? 1 : 0)} {Hash(plan)}";
+    }
+    for (int seed = 1; seed <= 40; seed++) yield return $"hidden {seed} {string.Join(",", Floor.VaultFloors(seed * 99991).Take(6))} {string.Join(",", Floor.SanctumFloors(seed * 99991).Take(6))}";
     for (int seed = 1; seed <= 60; seed++) yield return $"run {seed} {Rules.RollCurse(seed, 7, false)} {Rules.RollTheme(seed, 7, false) ?? "null"} {Rules.DailySeed($"2027-01-{seed}")}";
     foreach (var c in Data.ClassOrder) {
       foreach (var slot in Rules.Slots) foreach (var rarity in new[] { "common", "rare", "epic", "legendary" }) for (int seed = 1; seed <= 5; seed++) {
@@ -78,6 +85,45 @@ static class Tests {
     return $"{cls} {mode ?? "normal"}: floor {floors}, level {h.level}, {h.kills} kills, {wins} bosses, {h.relics.Count} relics, saw {seen.Count} kinds of effect";
   }
 
+  // Walks through a vault, a sanctum, a note, dropped embers and the merchant, doing what a player would.
+  static string Secrets(string what) {
+    for (int seed = 1; seed < 400; seed++) {
+      var g = new Game(new Rng(seed)); var h = Rules.NewHero("knight"); var got = new List<string>(); g.show = c => { if (c.kind == "sound") heard.Add(c.text); got.Add(c.text); };
+      h.level = 12; h.floor = what == "demon" ? 5 : what == "mordecai" ? 10 : 6 + seed % 12; if (Floor.IsRest(h.floor) != what is "demon" or "mordecai") continue; h.lost = new Lost { floor = h.floor, amount = 70 }; g.Start(h);
+      void Run(double t) { for (; t > 0; t -= 1 / 30.0) { h.hp = g.stats.hp; g.p.invuln = 1; g.Update(1 / 30.0); if (g.level.IsWall(g.p.pos)) throw new Exception("inside a wall"); } }
+      void Do(V at, string label) { g.p.pos = at; var n = g.Nearby(); if (n == null || !n.Value.label.StartsWith(label)) throw new Exception($"{what}: expected '{label}', got '{n?.label}'"); n.Value.act(); }
+      void Slay(Func<Enemy, bool> who) { foreach (var e in g.foes.Where(who).ToList()) for (int i = 0; i < 9 && !e.dead; i++) { e.asleep = false; e.down = 0; g.Hit(e, 1e9, new AbilityEffect(), g.p.pos); } }
+      switch (what) {
+        case "vault": {
+          if (g.map.vault is not { } v) continue; var room = Level.Center(v.way.room); if (!g.level.IsWall(Level.Center(v.way.seal[1]))) throw new Exception("the seal is open"); double had = h.embers; Run(0.1);
+          int mini = v.clues.FindIndex(c => c.chained); Do(Level.Center(v.clues[mini].at), "Read the tablet"); if (!got.Last().StartsWith("Chains")) throw new Exception("the chained tablet opened early"); Slay(e => e.kind == "mini");
+          foreach (var c in v.clues) { Do(Level.Center(c.at), "Read the tablet"); if (!got.Last().StartsWith("An old")) throw new Exception("tablet says nothing"); }
+          for (int i = 0; i < 4; i++) for (int k = 0; k < 6 && !v.way.open; k++) { var n = g.p.pos = Level.Center(v.dials[i]); if (!g.Nearby().Value.label.Contains($"now {Data.SecretSymbols[v.code[i]]})")) Do(n, "Turn the"); else break; }
+          if (!v.way.open) throw new Exception("the vault stayed shut"); g.p.pos = room; Run(20); int points = h.skillPoints; Slay(e => e.role == "vault"); if (h.skillPoints < points + 3 || !g.drops.Any(d => d.item.rarity == "legendary")) throw new Exception("no vault reward"); break;
+        }
+        case "sanctum": {
+          if (g.map.sanctum is not { } s) continue; g.p.pos = Level.Center(s.pillars[s.order[1]]); g.Nearby().Value.act(); if (!got.Last().StartsWith("The flames")) throw new Exception("wrong order worked");
+          foreach (int c in s.order) Do(Level.Center(s.pillars[c]), "Light the"); g.p.pos = Level.Center(s.outer.room); Run(1); if (g.stage != "swarm" || !g.level.IsWall(Level.Center(s.outer.seal[1]))) throw new Exception("no swarm");
+          for (int i = 0; i < 40 && g.stage == "swarm"; i++) { Run(2.1); Slay(e => e.role == "wave"); } if (g.stage != "inner") throw new Exception($"stuck at {g.stage}");
+          var front = Level.Center(s.inner.seal[1]) - new V(s.inner.side.x, s.inner.side.y) * 2.4; Do(front, "Watch the inner seal"); Run(5.5); foreach (int c in s.sequence) Do(Level.Center(s.plates[c]), "Touch the");
+          g.p.pos = Level.Center(s.inner.room); Run(5); Slay(e => e.role == "guard"); Run(8); if (g.stage != "keeper") throw new Exception($"no Keeper: {g.stage}"); Slay(e => e.role == "keeper");
+          var m = g.drops.Select(d => d.item).FirstOrDefault(i => i.attuned == "knight"); if (g.stage != "done" || m == null || m.stats.Count(x => x.Value < 0) != 1 || g.level.IsWall(Level.Center(s.inner.seal[1]))) throw new Exception("no sanctum reward"); break;
+        }
+        case "finds": {
+          var n = g.props.FirstOrDefault(x => x.kind == "note"); var pile = g.props.First(x => x.kind == "embers"); if (n == null) continue; Do(n.pos, "Read the note"); if (g.read.Count != 1) throw new Exception("note not kept");
+          double had = h.embers; g.p.pos = pile.pos; Run(0.1); if (h.embers != had + 70 || h.lost != null) throw new Exception("embers not recovered"); break;
+        }
+        default: {
+          g.p.pos = g.trader.pos + new V(0, 1.6); g.p.face = new V(0, -1); for (int i = 0; i < 20 && g.boss == null; i++) { g.p.face = new V(0, -1); g.Use(h.Class.basic); Run(0.9); } string id = what == "demon" ? "merchant_demon" : "hoarder"; if (g.boss?.def.id != id) throw new Exception($"{what}: fought {g.boss?.def.id ?? "nobody"}");
+          bool tired = false; g.p.pos = Level.Center(g.map.start); for (int i = 0; i < 60; i++) { Run(0.5); tired |= g.boss.state == "tired"; } if (what == "demon" && !tired) throw new Exception("the demon never rests");
+          Slay(e => e.isBoss); if (!g.bossDead || (what == "demon" && g.drops.Count(d => d.item.mythic) != 2)) throw new Exception("no reward"); g.Start(h); if (what == "demon" && g.trader != null) throw new Exception("he came back"); break;
+        }
+      }
+      return $"{what}: worked from start to end (floor {h.floor})";
+    }
+    throw new Exception($"never found a floor with {what}");
+  }
+
   static int Main(string[] args) {
     var want = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "../../../golden.txt")); var got = Golden().ToList(); int bad = 0;
     for (int i = 0; i < Math.Max(want.Length, got.Count); i++) {
@@ -85,6 +131,7 @@ static class Tests {
       if (w != g && bad++ < 6) Console.WriteLine($"FAIL line {i + 1}\n  web   {w}\n  unity {g}");
     }
     Console.WriteLine(bad == 0 ? $"rules: all {got.Count} results match the web version" : $"rules: {bad} of {want.Length} differ");
+    foreach (var s in new[] { "vault", "sanctum", "finds", "demon", "mordecai" }) Console.WriteLine(Secrets(s));
     foreach (var c in Data.ClassOrder) Console.WriteLine(Play(c, null, 13, 11));
     Console.WriteLine(Play("necromancer", "rush", 16, 5)); Console.WriteLine(Play("knight", "daily", 7, 6));
     const string sounds = "unity/Assets/Resources/web/sounds"; // only there after `npm run unity:assets`

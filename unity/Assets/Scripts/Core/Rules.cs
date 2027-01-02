@@ -27,11 +27,12 @@ public class Rng {
 public class Item {
   public string id, slot, rarity, name, type, summon, set, sig;
   public Dictionary<string, double> stats = new(), baseStats;
-  public double value, price; public int floor, plus; public bool mythic;
+  public double value, price; public int floor, plus; public bool mythic; public string attuned; // attuned: the hero this mythic leans toward
   [IgnoreDataMember] public string Title => plus > 0 ? $"{name} +{plus}" : name;
 }
 
-public class RunStats { public double time, dmgDealt, dmgTaken, biggestHit, gold, embers; public int kills, minis, bosses, shrines, trials, potions, bestStreak; public string killer; }
+public class RunStats { public double time, dmgDealt, dmgTaken, biggestHit, gold, embers; public int kills, minis, bosses, shrines, trials, potions, bestStreak; public string killer; public bool demonSlain; }
+public class Lost { public int floor; public double amount; } // embers dropped where you died
 public class Timed { public string id; public int until; }
 
 public class Hero {
@@ -42,7 +43,7 @@ public class Hero {
   public List<string> slots = new(), unlocked = new(), cards = new(), relics = new(), pacts = new(), rules = new();
   public List<Item> bag = new();
   public Dictionary<string, Item> worn = new();
-  public Timed kindle, triumph;
+  public Timed kindle, triumph; public Lost lost;
   public RunStats run = new();
   [IgnoreDataMember] public ClassDef Class => Data.Classes[classId];
   [IgnoreDataMember] public Difficulty Diff => Data.Difficulties[difficulty];
@@ -286,9 +287,15 @@ public static class Rules {
   }).ToList();
   public static double SellPrice(Item it) => it.mythic ? Round(300 + it.floor * 40) : Math.Max(1, Round(it.value * 0.4)); // mythics sell for embers
 
-  public static Item MakeMythic(Rng r, int floor) => RollMythic(new Item { id = NewId(), slot = "weapon", rarity = "mythic", mythic = true, name = r.Pick(Mythics) }, r, floor);
+  public static Item MakeMythic(Rng r, int floor, string attuned = null) => RollMythic(new Item { id = NewId(), slot = "weapon", rarity = "mythic", mythic = true, attuned = attuned, name = (attuned != null ? "Attuned " : "") + r.Pick(Mythics) }, r, floor);
   // Wild stats: attack and two others soar, two sink. They change every floor down.
+  // An attuned one raises everything its hero leans on and lowers only one thing, a little.
   public static Item RollMythic(Item it, Rng r, int floor) {
+    if (it.attuned != null) {
+      var up = Data.Classes[it.attuned].strengths.Prepend("atk").ToList(); it.stats = new(); it.floor = Math.Max(it.floor, floor);
+      for (int i = 0; i < up.Count; i++) it.stats[up[i]] = Tidy(up[i], (Roll[up[i]].at + Roll[up[i]].grow * floor) * 4 * (i == 1 ? 1.25 : 1) * (1 + r.Next() * 0.8));
+      var low = r.Pick(new[] { "def", "hp", "mp", "crit", "speed" }.Where(x => !up.Contains(x)).ToList()); it.stats[low] = -Tidy(low, (Drawback[low].at + Drawback[low].grow * floor) * (0.4 + r.Next() * 0.4)); return it;
+    }
     var k = r.Shuffle(new List<string> { "def", "hp", "mp", "crit", "speed" }); k.Insert(0, "atk");
     it.stats = new(); it.floor = Math.Max(it.floor, floor);
     foreach (var s in k.Take(3)) it.stats[s] = Tidy(s, (Roll[s].at + Roll[s].grow * floor) * 4 * (0.7 + r.Next() * 1.5));

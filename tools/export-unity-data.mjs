@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 globalThis.window = { addEventListener() {} }; globalThis.document = { addEventListener() {} };
 const warn = console.warn; console.warn = () => {}; // models.js grumbles about having no canvas
-const [A, C, I, F, D, R, S, RM, AS, EL, AC, TR, G, SFX] = await Promise.all(["data/abilities", "data/classes", "data/items", "data/enemies", "data/difficulty", "data/relics", "data/shrines", "game/runmods", "data/ascension", "data/elites", "data/achievements", "data/trader", "game/game", "game/sfx"].map((f) => import(`../src/${f}.js`)));
+const [A, C, I, F, D, R, S, RM, AS, EL, AC, TR, G, SFX, CX, LO, MD, DU] = await Promise.all(["data/abilities", "data/classes", "data/items", "data/enemies", "data/difficulty", "data/relics", "data/shrines", "game/runmods", "data/ascension", "data/elites", "data/achievements", "data/trader", "game/game", "game/sfx", "data/codex", "data/lore", "data/merchant-demon", "world/dungeon"].map((f) => import(`../src/${f}.js`)));
 console.warn = warn;
 
 const MAPS = new Set(["mods", "stats", "base", "foes"]); // stat name → number
@@ -52,7 +52,12 @@ const strings = (n, t) => out.push(Array.isArray(t) ? `  public static readonly 
 
 table("Ability", { Abilities: A.ABILITIES });
 table("ClassDef", { Classes: Object.fromEntries(C.CLASS_ORDER.map((k) => [k, { ...C.CLASSES[k], passive: C.PASSIVES[k], weapons: I.CLASS_GEAR[k].weapon, armors: I.CLASS_GEAR[k].armor, strengths: I.CLASS_STRENGTHS[k], main: I.MAIN_STAT[k], tree: C.skillTree(k) }])) });
-table("Foe", { Mobs: F.MOBS, Minis: F.MINIBOSSES, Bosses: F.BOSSES });
+const { windup, rest, leap, ward, orbDamage, ...demon } = MD.MERCHANT_DEMON;
+Object.assign(demon, { claws: windup.claws, novaWind: windup.nova, orbs: orbDamage, clawsRest: rest.claws, novaRest: rest.nova, leapFar: leap.far, leapPatience: leap.patience, leapR: leap.radius, leapDmg: leap.damage, wardFar: ward.far, wardShare: ward.share, secret: true });
+table("Foe", { Mobs: F.MOBS, Minis: F.MINIBOSSES, Bosses: { ...F.BOSSES, merchant_demon: demon } });
+table("Note", { Codex: CX.LORE, Notes: LO.LORE });
+strings("SecretSymbols", DU.SECRET_SYMBOLS); strings("SecretColors", DU.DIAL_COLORS);
+TR.LINES.forEach((l, i) => strings(`TraderLine${i}`, l.say));
 table("AllyDef", { Allies: G.ALLIES });
 table("Difficulty", { Difficulties: D.DIFFICULTIES });
 table("Perk", { Relics: R.RELICS, Shrines: S.SHRINES, Offerings: S.OFFERINGS, Curses: RM.CURSES, Themes: RM.THEMES, Kindlings: RM.KINDLINGS, Rules: RM.RUN_RULES, Boons: RM.SOUL_BOONS, SoulWeapons: RM.SOUL_WEAPONS, Cards: C.JESTER_CARDS, Summons: I.SUMMONS, Affixes: EL.ELITE_AFFIXES, Ascensions: AS.ASCENSION_RULES });

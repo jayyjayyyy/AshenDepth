@@ -61,10 +61,22 @@ public class Hud : VisualElement {
   public void LetGo() { keys.Clear(); held = false; drag = Vector2.zero; finger = -1; stick.visible = false; }
   void BigMap() { map.ToggleInClassList("bigmap"); mapT = 0; }
 
+  // Controllers, as an Xbox pad reports itself on Android: X or RT attack, Y, B and RB abilities, LT legendary, LB card, A interact, D-pad potions and map.
+  static float padT; static bool padHere; readonly HashSet<string> padHeld = new();
+  public static bool PadHere { get { if (Time.unscaledTime > padT) { padT = Time.unscaledTime + 1; padHere = Input.GetJoystickNames().Any(n => n != ""); } return padHere; } }
+  public static bool PadHit(int button) => Input.GetKeyDown(KeyCode.JoystickButton0 + button);
+  bool Tipped(string axis, int way) { string id = axis + way; if (Input.GetAxisRaw(axis) * way < 0.5f) { padHeld.Remove(id); return false; } return padHeld.Add(id); }
+  Vector2 PadSteer(out bool attack) {
+    attack = false; if (!PadHere) return Vector2.zero; attack = Input.GetKey(KeyCode.JoystickButton2) || Input.GetAxisRaw("PadR") > 0.5f; if (PadHit(2) || Tipped("PadR", 1)) G.Press(G.hero.Class.basic);
+    if (PadHit(3)) G.Press(G.hero.slots[0]); if (PadHit(1)) G.Press(G.hero.slots[1]); if (PadHit(5)) G.Press(G.hero.slots[2]); if (Tipped("PadL", 1) && Rules.Legendary(G.hero) is { } l) G.Press(l); if (PadHit(4)) G.PlayCard();
+    if (Tipped("PadDX", -1)) G.Drink(true); if (Tipped("PadDX", 1)) G.Drink(false); if (Tipped("PadDY", -1) || PadHit(11)) BigMap(); if (PadHit(0)) doing?.Invoke(); if (PadHit(10)) boot.menus.Pause();
+    var s = new Vector2(Input.GetAxisRaw("PadX"), Input.GetAxisRaw("PadY")); float m = s.magnitude; return m < 0.18f ? Vector2.zero : s / m * Mathf.Min(1, (m - 0.18f) / 0.77f);
+  }
+
   public void Steer() {
     bool D(KeyCode a, KeyCode b) => keys.Contains(a) || keys.Contains(b);
-    var way = drag + new Vector2((D(KeyCode.D, KeyCode.RightArrow) ? 1 : 0) - (D(KeyCode.A, KeyCode.LeftArrow) ? 1 : 0), (D(KeyCode.S, KeyCode.DownArrow) ? 1 : 0) - (D(KeyCode.W, KeyCode.UpArrow) ? 1 : 0));
-    G.moveX = way.x; G.moveZ = way.y; G.attacking = held || D(KeyCode.Space, KeyCode.J); knob.style.left = 45 + drag.x * 60; knob.style.top = 45 + drag.y * 60;
+    var way = drag + PadSteer(out bool padAttack) + new Vector2((D(KeyCode.D, KeyCode.RightArrow) ? 1 : 0) - (D(KeyCode.A, KeyCode.LeftArrow) ? 1 : 0), (D(KeyCode.S, KeyCode.DownArrow) ? 1 : 0) - (D(KeyCode.W, KeyCode.UpArrow) ? 1 : 0));
+    G.moveX = way.x; G.moveZ = way.y; G.attacking = held || padAttack || D(KeyCode.Space, KeyCode.J); knob.style.left = 45 + drag.x * 60; knob.style.top = 45 + drag.y * 60;
   }
 
   public void Say(Cue c) {
@@ -111,7 +123,7 @@ public class Hud : VisualElement {
     var px = new Color32[m.size * m.size]; void Dot(V at, Color32 c, int r = 0) { var t = Level.TileAt(at); for (int y = -r; y <= r; y++) for (int x = -r; x <= r; x++) { int i = (m.size - 1 - t.y - y) * m.size + t.x + x; if (i >= 0 && i < px.Length) px[i] = c; } }
     for (int y = 0; y < m.size; y++) for (int x = 0; x < m.size; x++) { int i = y * m.size + x; if (m.open[i] && G.level.seen[i]) px[(m.size - 1 - y) * m.size + x] = m.roomOf[i] >= 0 && m.rooms[m.roomOf[i]] == m.boss ? new Color32(120, 50, 46, 255) : new Color32(96, 82, 72, 255); }
     bool Seen(V at) { var t = Level.TileAt(at); return m.Open(t.x, t.y) && G.level.seen[t.y * m.size + t.x]; }
-    foreach (var p in G.props) if (p.kind is "stairs" or "bonfire" or "trader" or "shady" or "shrine" or "trial" or "chest" or "cursed" && Seen(p.pos)) Dot(p.pos, p.kind == "stairs" ? new Color32(110, 200, 255, 255) : new Color32(255, 170, 80, 255));
+    foreach (var p in G.props) if (p.kind is "stairs" or "bonfire" or "trader" or "shady" or "shrine" or "trial" or "chest" or "cursed" or "note" or "dial" or "tablet" or "pillar" && Seen(p.pos)) Dot(p.pos, p.kind == "stairs" ? new Color32(110, 200, 255, 255) : p.kind is "dial" or "tablet" or "pillar" ? (Color32)Space3.Rgb(p.color) : new Color32(255, 170, 80, 255));
     foreach (var e in G.foes) if (e.golden) Dot(e.pos, new Color32(255, 210, 60, 255), 1); else if (Seen(e.pos) && e.aggro) Dot(e.pos, new Color32(230, 60, 50, 255));
     Dot(G.p.pos, new Color32(255, 255, 255, 255), 1); picture.SetPixels32(px); picture.Apply(); map.MarkDirtyRepaint();
   }

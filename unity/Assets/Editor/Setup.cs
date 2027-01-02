@@ -31,6 +31,7 @@ public static class Setup {
   static void Graphics() {
     Directory.CreateDirectory("Assets/Settings"); var renderer = Asset<UniversalRendererData>("Assets/Settings/Renderer.asset"); var rp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Pipeline.asset");
     if (!rp) AssetDatabase.CreateAsset(rp = UniversalRenderPipelineAsset.Create(renderer), "Assets/Settings/Pipeline.asset");
+    renderer.renderingMode = RenderingMode.ForwardPlus; EditorUtility.SetDirty(renderer); // the whole floor is one mesh, and plain Forward allows only 8 lamps on a mesh
     rp.maxAdditionalLightsCount = 8; rp.supportsHDR = true; rp.msaaSampleCount = 2; rp.renderScale = 0.9f; EditorUtility.SetDirty(rp); GraphicsSettings.defaultRenderPipeline = rp; QualitySettings.renderPipeline = rp; PlayerSettings.colorSpace = ColorSpace.Linear;
   }
   static VolumeProfile Look() {

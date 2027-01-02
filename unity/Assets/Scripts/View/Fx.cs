@@ -40,6 +40,8 @@ public class Fx {
     var go = new GameObject("fx"); go.transform.SetParent(parent ? parent : root, false); go.transform.localPosition = at; go.transform.localRotation = turn; go.transform.localScale = scale;
     go.AddComponent<MeshFilter>().sharedMesh = mesh; var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; Paint(r, color); return r;
   }
+  // A small glowing ball on something, to give it a colour you can read from above.
+  public static void Orb(Transform on, float high, float size, Color color) { var go = new GameObject("orb"); go.transform.SetParent(on, false); go.transform.localPosition = Vector3.up * high; go.transform.localScale = Vector3.one * size; go.AddComponent<MeshFilter>().sharedMesh = Ball; var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = Glow; var b = new MaterialPropertyBlock(); b.SetColor(ColorId, color); r.SetPropertyBlock(b); }
   void Paint(Renderer r, Color c) { block.SetColor(ColorId, c); r.SetPropertyBlock(block); }
   Shape Add(MeshRenderer r, Color color, double life, float from, float to) { var s = new Shape { go = r.gameObject, skin = r, color = color, life = Mathf.Max(0.05f, (float)life), from = from, to = to }; shapes.Add(s); return s; }
 

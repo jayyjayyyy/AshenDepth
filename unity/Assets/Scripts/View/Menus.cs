@@ -6,12 +6,21 @@ using UnityEngine.UIElements;
 
 // Every full-screen menu. Each one is a method that draws itself again after you tap something.
 public class Menus : VisualElement {
-  readonly Boot boot; string tab = "Skills", shop = "Buy", hero = "samurai", mode, screen; int ascension; readonly HashSet<string> rules = new(); Item picked; Action back;
+  readonly Boot boot; string tab = "Skills", shop = "Buy", hero = "samurai", mode, screen; int ascension; readonly HashSet<string> rules = new(); Item picked; Action back; string beast, book = "Beasts"; float opened; string[] tabs; string tabOn; Action<string> pick;
   Game G => boot.game; Hero H => boot.game.hero; public bool Open => childCount > 0;
   public Menus(Boot boot) {
     this.boot = boot; AddToClassList("fill"); pickingMode = PickingMode.Ignore; focusable = true;
-    RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape) { e.StopPropagation(); back?.Invoke(); } });
+    RegisterCallback<NavigationCancelEvent>(e => { e.StopPropagation(); if (Time.unscaledTime - opened > 0.2f) back?.Invoke(); }); // Escape, Android's Back or B, but not the press that opened the menu
+    RegisterCallback<FocusInEvent>(e => { if (Hud.PadHere && e.target is Button b) this.Q<ScrollView>()?.ScrollTo(b); });
   }
+  // Controllers: Unity moves between the buttons itself. This starts it off, and adds tabs and scrolling.
+  public void Pad() {
+    if (!Hud.PadHere) return;
+    if (!(panel.focusController.focusedElement is Button)) { var all = this.Query<Button>().Where(b => b.enabledInHierarchy).ToList(); (all.ElementAtOrDefault(lastPick) ?? all.FirstOrDefault(b => b.ClassListContains("main")) ?? all.FirstOrDefault())?.Focus(); lastPick = -1; }
+    int turn = (Hud.PadHit(5) ? 1 : 0) - (Hud.PadHit(4) ? 1 : 0); if (turn != 0 && tabs != null) { pick(tabs[(Array.FindIndex(tabs, t => t.Split(' ')[0] == tabOn) + turn + tabs.Length) % tabs.Length]); return; }
+    float y = Input.GetAxisRaw("PadRY"); if (Mathf.Abs(y) > 0.2f && this.Q<ScrollView>() is { } list) list.scrollOffset += new Vector2(0, y * 900 * Time.unscaledDeltaTime);
+  }
+  int lastPick = -1;
   public void Close() { Clear(); back = null; screen = null; if (G != null) parent?.Q<Hud>()?.Focus(); }
 
   // ---------- pieces ----------
@@ -25,11 +34,11 @@ public class Menus : VisualElement {
   }
   // A panel with a title bar. Drawing the same screen again keeps your place in the list.
   VisualElement Panel(string id, string title, Action close, string css = "", Action<VisualElement> head = null) {
-    float at = screen == id && this.Q<ScrollView>() is { } old ? old.scrollOffset.y : 0; Clear(); G?.Refresh(); if (G != null) parent.Q<Hud>().LetGo(); screen = id; back = close;
+    float at = screen == id && this.Q<ScrollView>() is { } old ? old.scrollOffset.y : 0; lastPick = screen == id && panel?.focusController.focusedElement is Button on ? this.Query<Button>().Where(b => b.enabledInHierarchy).ToList().IndexOf(on) : -1; if (!Open) opened = Time.unscaledTime; tabs = null; Clear(); G?.Refresh(); if (G != null) parent.Q<Hud>().LetGo(); screen = id; back = close;
     var panel = Box(With(Box(this, "fill"), "shade"), "panel " + css); var bar = Box(panel, "head"); Text(bar, title, "title"); var mid = Box(bar, "row grow wrap"); head?.Invoke(mid); if (close != null) Btn(bar, "Close", close);
     var body = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden }; With(body, "grow"); panel.Add(body); if (at > 0) body.schedule.Execute(() => body.scrollOffset = new Vector2(0, at)).StartingIn(20); Focus(); return body.contentContainer;
   }
-  void Tabs(VisualElement to, string[] names, string on, Action<string> pick) { foreach (var n in names) Btn(to, n, () => pick(n), n.Split(' ')[0] == on ? "on" : ""); }
+  void Tabs(VisualElement to, string[] names, string on, Action<string> choose) { tabs = names; tabOn = on; pick = choose; foreach (var n in names) Btn(to, n, () => choose(n), n.Split(' ')[0] == on ? "on" : ""); }
   void Ask(string question, string no, Action stay, string yes, Action go) { var p = Panel("ask", "Are you sure?", stay, "slim"); Text(p, question); var r = Box(p, "row wrap"); Btn(r, no, stay, "main"); Btn(r, yes, go); }
   static Color Tone(Item it) => ColorUtility.TryParseHtmlString(Data.Rarities[it.rarity].color, out var c) ? c : Color.white;
   static string Name(Perk p) => p.name ?? p.title;
@@ -41,7 +50,7 @@ public class Menus : VisualElement {
     Button Big(string text, Action act, string css = "") { var b = Btn(list, text, act, css); b.style.width = 300; return b; }
     if (run != null) Big($"Continue\n{run.Class.name}, level {run.level}, floor {run.floor}", () => boot.Play(run), "main");
     Big("New game", () => Choose(null), run == null ? "main" : ""); Big($"Boss Rush\nBest: {Saves.Count("score rush"):0}", () => Choose("rush")); Big($"Daily Dungeon\nBest: {Saves.Count("score daily"):0}", () => Choose("daily"));
-    Big("Codex", () => Codex(Title)); Big("Settings", () => Settings(Title)); Big("How to play", () => Guide(Title)); Focus();
+    Big("Codex", () => Codex(Title)); Big("Settings", () => Settings(Title)); Big("How to play", () => Guide(Title)); Big("Back up or restore", () => Backup(null)); Focus();
   }
   void Guide(Action done) {
     var p = Panel("guide", "How to play", done, "slim");
@@ -49,12 +58,19 @@ public class Menus : VisualElement {
     Text(p, "Find the boss on each floor and take the stairs down. Every 5th floor has a bonfire: rest there to heal and save. If you die, you go back to your last bonfire. If you close the game, you carry on from the start of the floor.");
   }
 
+  void Backup(string news) {
+    var p = Panel("backup", "Back up or restore", Title, "slim"); Text(p, "A code with everything saved on this phone: your run, unlocks, achievements, codex and settings. Keep it in a note or message to yourself before you reinstall or switch phones.");
+    Btn(p, "Copy my backup code", () => { GUIUtility.systemCopyBuffer = Saves.Export(); Backup("Copied. Paste it somewhere safe."); }, "main"); Text(p, "To restore, copy your code first, then tap here.", "dim");
+    Btn(p, "Restore from the clipboard", () => Ask("This replaces everything the game has saved on this phone.", "Cancel", () => Backup(null), "Replace it", () => { var why = Saves.Import(GUIUtility.systemCopyBuffer); boot.sounds.Volume(); Backup(why ?? "Restored. Your run is on the title screen."); })); if (news != null) Text(p, news, "sub");
+  }
+  public void Note(string id) { var n = Data.Notes.First(x => x.id == id); var p = Panel("note", n.title, Close, "slim"); Text(p, n.text); Text(p, $"Note {Saves.Kept.notes.Count} of {Data.Notes.Length}. Read it again any time in the Codex.", "dim"); Btn(p, "Close", Close, "main"); }
+
   // ---------- hero select ----------
   void Choose(string kind) {
     mode = kind; var c = Data.Classes[hero]; bool open = Saves.Open(hero); var k = Saves.Kept;
     var p = Panel("choose", kind == "rush" ? "Boss Rush" : kind == "daily" ? "Daily Dungeon" : "Choose your hero", Title, "", head => { });
     var faces = Box(p, "wrap"); foreach (var id in Data.ClassOrder) { var b = With(new Button(() => { hero = id; Choose(kind); }), "portrait" + (id == hero ? " on" : "")); Hud.Pic(b, "heroes/" + id); b.style.opacity = Saves.Open(id) ? 1 : 0.35f; faces.Add(b); }
-    var top = Box(p, "row"); var info = Box(top, "grow"); Text(info, c.name, "sub"); Text(info, c.blurb); if (!open) { var l = Saves.Locked[hero]; Text(info, $"Locked. {l.text} ({Math.Min(l.need, Saves.Count(l.stat)):0}/{l.need}).", "bad text"); }
+    var top = Box(p, "row"); var info = Box(top, "grow"); Text(info, c.name, "sub"); Text(info, c.blurb); if (!open) { var l = Saves.Locked[hero]; Text(info, $"Locked. {l.text} ({Math.Min(l.need, Saves.Count(l.stat)):0}/{l.need}).", "bad text"); } else if (kind == null && Saves.Count($"best {hero}:{k.difficulty}") is > 0 and var best) Text(info, $"Deepest floor on {Data.Difficulties[k.difficulty].name}: {best:0}", "dim");
     Text(info, string.Join("    ", c.@base.Select(s => $"{(Data.StatLabel.TryGetValue(s.Key, out var n) ? n : s.Key)} {s.Value:0.##}")), "dim");
     Btn(top, open ? "Begin" : "Locked", () => { void Go() { if (!k.told) { k.told = true; Saves.Keep(); Guide(Go); return; } var h = Rules.NewHero(hero, kind == null ? k.difficulty : "normal", kind == null ? ascension : 0); h.mode = kind; if (kind == null) { h.rules = rules.ToList(); h.hp = Rules.Compute(h).hp; h.mp = Rules.Compute(h).mp; } boot.Play(h); }
       if (kind == null && (Saves.Floor ?? Saves.Bonfire) is { } old) Ask($"This deletes your saved run: {old.Class.name}, level {old.level}, floor {old.floor}.", "Keep my run", () => Choose(kind), "Delete it and start", () => { Saves.NewRun(); Go(); }); else Go(); }, "main", open);
@@ -101,14 +117,26 @@ public class Menus : VisualElement {
     Btn(p, H.mode == null ? "Quit to title" : "End this run", () => Ask(H.mode == null ? $"You'll carry on from the start of floor {G.floor}." : $"Your score so far is {Score():0}.", "Keep playing", () => Pause(), "Quit", () => { Record(); Title(); }));
   }
   int Score() => Rules.Score(G.floor, H.bossKills, H.kills);
-  void Record() { if (H.mode != null) Saves.Feat("score " + H.mode, Score(), true); }
+  void Record() { if (H.mode != null) Saves.Feat("score " + H.mode, Score(), true); Saves.Flush(); }
   void Settings(Action done) {
     var k = Saves.Kept; var p = Panel("settings", "Settings", done, "slim"); void Steps(string name, float now, Action<float> set) { Text(p, name, "sub"); var r = Box(p, "row wrap"); foreach (var (n, v) in new[] { ("Off", 0f), ("Low", .3f), ("Medium", .6f), ("High", 1f) }) Btn(r, n, () => { set(v); boot.sounds.Volume(); Saves.Keep(); Settings(done); }, Mathf.Abs(now - v) < .21f ? "on" : ""); }
     Steps("Sound", k.sound, v => k.sound = v); Steps("Music", k.music, v => k.music = v);
   }
   void Codex(Action done) {
-    var p = Panel("codex", "Codex", done); Text(p, $"Achievements {Saves.Kept.feats.Count}/{Data.Achievements.Length}", "sub"); var a = Box(p, "wrap"); foreach (var x in Data.Achievements) Card(a, null, x.name, $"{x.desc}\n{Math.Min(x.need, Saves.Count(x.stat)):0} / {x.need}", null, true, Saves.Kept.feats.Contains(x.id));
-    Text(p, "Relics", "sub"); var r = Box(p, "wrap"); foreach (var x in Data.Relics.Values) Card(r, null, x.name, x.desc, null, true, G != null && H.Has(x.id));
+    var p = Panel("codex " + book, "Codex", done, "", h => Tabs(h, new[] { "Beasts", "Relics", "Notes", "Feats" }, book, n => { book = n; Codex(done); })); var all = Box(p, "wrap"); var k = Saves.Kept;
+    switch (book) {
+      case "Beasts":
+        foreach (var (name, need, list) in new[] { ("Monsters", 10, Data.Mobs), ("Mini-bosses", 3, Data.Minis), ("Bosses", 1, Data.Bosses) }) {
+          Text(p, name, "sub"); var row = Box(p, "wrap");
+          foreach (var e in list.Values) {
+            double n = Saves.Count("kill " + e.id); if (n == 0) { Card(row, null, "???", "Not yet slain", null, false); continue; } Data.Codex.TryGetValue(e.id, out var c); // stats and a tip come after enough kills
+            Card(row, null, e.name, $"{n:0} slain" + (beast != e.id ? "" : $"\n{c?.lore}\n" + (n >= need ? $"Floor 1: {e.hp} HP, {e.atk} ATK, {e.def} DEF, {e.speed} SPD\nTip: {c?.tip}" : $"Slay {need - n:0} more to learn its stats and weakness.")), () => { beast = beast == e.id ? null : e.id; Codex(done); }, sel: beast == e.id);
+          }
+        } break;
+      case "Relics": foreach (var x in Data.Relics.Values) Card(all, null, x.name, x.desc, null, true, G != null && H.Has(x.id)); break;
+      case "Notes": foreach (var x in Data.Notes) if (k.notes.Contains(x.id)) Card(all, null, x.title, x.text, null); else Card(all, null, "???", "Not found yet", null, false); break;
+      default: foreach (var x in Data.Achievements) Card(all, null, x.name, $"{x.desc}\n{Math.Min(x.need, Saves.Count(x.stat)):0} / {x.need}", null, true, k.feats.Contains(x.id)); break;
+    }
   }
 
   // ---------- places ----------
@@ -120,8 +148,10 @@ public class Menus : VisualElement {
   }
   // What you bought or forged at a bonfire floor is kept.
   void Leave() { if (H.mode == null) Saves.Save(H, G.rested); Close(); }
+  string said; Prop seller;
   void Trader() {
-    var p = Panel("trader " + shop, "Trader", Leave, "", h => { Tabs(h, new[] { "Buy", "Sell", "Forge", "Souls" }, shop, n => { shop = n; picked = null; Trader(); }); Text(h, $"{H.gold:0} gold   {H.embers:0} embers", "dim"); }); var all = Box(p, "wrap");
+    if (seller != G.trader) { seller = G.trader; said = G.TraderLine(); }
+    var p = Panel("trader " + shop, "Trader", Leave, "", h => { Tabs(h, new[] { "Buy", "Sell", "Forge", "Souls" }, shop, n => { shop = n; picked = null; Trader(); }); Text(h, $"{H.gold:0} gold   {H.embers:0} embers", "dim"); }); Text(p, $"\"{said}\"", "dim"); var all = Box(p, "wrap");
     switch (shop) {
       case "Buy": {
         bool room = H.bag.Count < Rules.BagSize; double potion = Rules.Round(25 * H.Diff.potionPrice * G.asc["tradePrice"]);
@@ -148,7 +178,7 @@ public class Menus : VisualElement {
   public void Relics(List<string> choices) { var p = Panel("relics", "Choose a relic", null); Text(p, "It lasts for the rest of this run.", "dim"); var r = Box(p, "wrap"); foreach (var id in choices) Card(r, null, Data.Relics[id].name, Data.Relics[id].desc, () => { Close(); G.TakeRelic(id); }); }
 
   public void Death() {
-    Record(); if (H.mode == null) Saves.Died(); var h = H; var r = h.run; var p = Panel("dead", "You died", null, "slim"); Text(p, $"Killed by {r.killer} on floor {G.floor}"); if (h.mode != null) Text(p, $"Score {Score():0}. Best {Saves.Count("score " + h.mode):0}.", "sub");
+    Record(); if (H.mode == null) { Saves.Feat($"best {H.classId}:{H.difficulty}", G.floor, true); Saves.Died(H, G.floor); } var h = H; var r = h.run; var p = Panel("dead", "You died", null, "slim"); Text(p, $"Killed by {r.killer} on floor {G.floor}"); if (h.mode != null) Text(p, $"Score {Score():0}. Best {Saves.Count("score " + h.mode):0}.", "sub");
     Text(p, $"Time {(int)(r.time / 60)}m {(int)(r.time % 60)}s\nEnemies slain {r.kills}\nBosses {r.bosses}\nBest streak {r.bestStreak}\nGold {r.gold:0}\nEmbers {r.embers:0}", "dim"); var fire = h.mode == null ? Saves.Bonfire : null;
     if (fire != null) Btn(p, $"Return to the bonfire on floor {fire.floor}", () => boot.Play(fire), "main"); Btn(p, "Title screen", Title, fire == null ? "main" : "");
   }

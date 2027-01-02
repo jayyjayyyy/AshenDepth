@@ -16,7 +16,7 @@ public class Boot : MonoBehaviour {
   }
 
   public void Play(Hero h) {
-    Leave(); game = new Game(); game.show = Cue; game.save = hero => Saves.Save(hero, game.rested); game.feat = (stat, n, best) => { foreach (var news in Saves.Feat(stat, n, best)) game.Banner(news, ""); };
+    Leave(); game = new Game(); game.show = Cue; game.save = hero => Saves.Save(hero, game.rested); game.feat = (stat, n, best) => { foreach (var news in Saves.Feat(stat, n, best)) if (news.StartsWith("New Codex")) game.Say(news); else game.Banner(news, ""); }; game.read = Saves.Kept.notes; game.grudge = Saves.Count("grudge") > 0;
     hud.style.display = DisplayStyle.Flex; menus.Close(); game.Start(h); hud.Focus();
   }
   public void Leave() { if (game != null) Clean(); game = null; hud.style.display = DisplayStyle.None; }
@@ -29,12 +29,14 @@ public class Boot : MonoBehaviour {
       case "mood": sounds.Mood(c.text); break;
       case "relics": menus.Relics(c.list); break;
       case "dead": menus.Death(); break;
+      case "note": Saves.Keep(); menus.Note(c.text); break;
       default: hud.Say(c); fx.Cue(c); break;
     }
   }
 
   void Update() {
     if (Screen.safeArea != safe) { safe = Screen.safeArea; float k = 720f / Screen.height; foreach (var e in new VisualElement[] { hud, menus }) { e.style.left = safe.x * k; e.style.right = (Screen.width - safe.xMax) * k; e.style.top = (Screen.height - safe.yMax) * k; e.style.bottom = safe.y * k; } } // keep clear of the camera notch
+    if (menus.Open) menus.Pad();
     if (game == null) return; float dt = Mathf.Min(Time.deltaTime, 0.05f);
     if (!menus.Open) { hud.Steer(); game.Update(dt); if (game == null) return; }
     else dt = 0;
@@ -42,5 +44,5 @@ public class Boot : MonoBehaviour {
     look = Vector3.Lerp(look, Space3.At(game.p.pos), 1 - Mathf.Exp(-9 * dt)); eye.transform.position = look + new Vector3(0, 14, -9.5f) + Random.insideUnitSphere * (fx.shake * 0.6f); sounds.Hear(game.p.pos); hud.Refresh(dt);
   }
   // Phones close apps without warning, so the floor is saved as it starts; here we only open the menu.
-  void OnApplicationPause(bool away) { if (away && game != null && !menus.Open && !game.p.dead) menus.Pause(); }
+  void OnApplicationPause(bool away) { if (away) Saves.Flush(); if (away && game != null && !menus.Open && !game.p.dead) menus.Pause(); }
 }
