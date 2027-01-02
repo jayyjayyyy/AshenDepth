@@ -23,7 +23,7 @@ public static class Setup {
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");
     var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>(); cam.gameObject.AddComponent<AudioListener>(); cam.fieldOfView = 48; cam.nearClipPlane = 1; cam.farClipPlane = 60; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.016f, .012f, .014f); cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
-    var volume = new GameObject("Look").AddComponent<Volume>(); volume.isGlobal = true; volume.sharedProfile = Look(); EditorSceneManager.SaveScene(scene, Scene); EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
+    RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; var volume = new GameObject("Look").AddComponent<Volume>(); volume.isGlobal = true; volume.sharedProfile = Look(); EditorSceneManager.SaveScene(scene, Scene); EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
     Models(); // again: what came before can make Unity import them once more, and some then lose their pictures
   }
   static T Asset<T>(string path) where T : ScriptableObject { var a = AssetDatabase.LoadAssetAtPath<T>(path); if (!a) AssetDatabase.CreateAsset(a = ScriptableObject.CreateInstance<T>(), path); return a; }
@@ -32,11 +32,12 @@ public static class Setup {
     Directory.CreateDirectory("Assets/Settings"); var renderer = Asset<UniversalRendererData>("Assets/Settings/Renderer.asset"); var rp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Pipeline.asset");
     if (!rp) AssetDatabase.CreateAsset(rp = UniversalRenderPipelineAsset.Create(renderer), "Assets/Settings/Pipeline.asset");
     renderer.renderingMode = RenderingMode.ForwardPlus; EditorUtility.SetDirty(renderer); // the whole floor is one mesh, and plain Forward allows only 8 lamps on a mesh
-    rp.maxAdditionalLightsCount = 8; rp.supportsHDR = true; rp.msaaSampleCount = 2; rp.renderScale = 0.9f; EditorUtility.SetDirty(rp); GraphicsSettings.defaultRenderPipeline = rp; QualitySettings.renderPipeline = rp; PlayerSettings.colorSpace = ColorSpace.Linear;
+    rp.maxAdditionalLightsCount = 8; rp.supportsHDR = true; rp.msaaSampleCount = 2; rp.renderScale = 0.9f; rp.shadowDistance = 34; rp.shadowCascadeCount = 1; rp.mainLightShadowmapResolution = 2048; EditorUtility.SetDirty(rp); GraphicsSettings.defaultRenderPipeline = rp; QualitySettings.renderPipeline = rp; PlayerSettings.colorSpace = ColorSpace.Linear;
   }
   static VolumeProfile Look() {
     const string path = "Assets/Settings/Look.asset"; AssetDatabase.DeleteAsset(path); var p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, path);
-    var bloom = p.Add<Bloom>(true); bloom.intensity.value = 0.7f; bloom.threshold.value = 1; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.32f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.25f;
+    var bloom = p.Add<Bloom>(true); bloom.intensity.value = 1; bloom.threshold.value = 0.95f; bloom.scatter.value = 0.72f; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.4f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.3f; grade.contrast.value = 16; grade.saturation.value = 14;
+    var split = p.Add<SplitToning>(true); split.shadows.value = new Color(.36f, .4f, .62f); split.highlights.value = new Color(.62f, .5f, .38f); // cold in the dark, warm by the fire
     foreach (var c in p.components) AssetDatabase.AddObjectToAsset(c, p); return p;
   }
   // Models imported before the pipeline was set have materials it can't draw: they'd be invisible. glTFast also remembers

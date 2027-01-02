@@ -95,6 +95,7 @@ jobs:
             timeout 1200 unity-editor -projectPath . -buildTarget Android -executeMethod Photo.Take -logFile - || echo "::warning::No photo of the game was taken."
             for p in /proc/[0-9]*; do [ "$(readlink "$p/exe")" = /opt/unity/Editor/Unity ] && kill -9 "${p#/proc/}"; done; rm -f Temp/UnityLockfile # stuck or done, it must not keep the project locked
             for p in Build/photo-*.jpg; do [ -f "$p" ] && { echo "PHOTO $p"; base64 "$p"; echo "END PHOTO"; }; done; sleep 3 # or the next lines land inside a picture
+            [ -f .photos-only ] && exit 0 # a quick look while working on how things look; take the file out for an app
             unity-editor -batchmode -nographics -quit -projectPath . -buildTarget Android -executeMethod Setup.Android -logFile -'
       - if: steps.account.outputs.ready
         uses: actions/upload-artifact@v7

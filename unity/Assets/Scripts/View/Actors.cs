@@ -35,7 +35,7 @@ public class Actor {
     }
     if (f.clips.Length == 0) return;
     var animator = go.GetComponentInChildren<Animator>(true); if (!animator) animator = go.AddComponent<Animator>(); // the importer puts it where the clips' paths start
-    animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate; // Show already skips the ones out of sight
     graph = PlayableGraph.Create(b.model); graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); mixer = AnimationMixerPlayable.Create(graph, f.clips.Length);
     float Number(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
     for (int i = 0; i < f.clips.Length; i++) {
@@ -72,7 +72,7 @@ public class Actor {
   void Strike(string how, float hitIn) {
     var effects = Data.Abilities.TryGetValue(how, out var a) ? a.effects : null; bool spell = effects != null && how != "attack"; string name = how;
     bool slam = how is "slam" or "leap" || effects != null && effects.Any(e => e.type == "aoe" && e.at != "target" && e.radius > 0), around = how == "spin" || effects != null && effects.Any(e => e.type == "melee" && e.arc >= 360);
-    motion.Swing(hitIn, around ? 2.6f : spell ? 1.25f : 1, slam ? 1 : 0);
+    motion.Swing(hitIn, around ? 2.6f : spell ? 1.25f : 1, slam && !moves.ContainsKey(how) ? 1 : 0); // a motion of its own already folds
     if (moves.Count == 0) { lunge = 0.35f; return; } // a model with no clips, like the flying blade, tips into its target instead
     if (how == "attack" || !moves.ContainsKey(how)) name = spell && moves.ContainsKey("skill") ? "skill" : (spell ? how.Length % 2 == 0 : Random.value < 0.5f) && moves.ContainsKey("attack_alt") ? "attack_alt" : "attack"; // the same ability always gets the same one
     if (!moves.TryGetValue(name, out var m)) return;

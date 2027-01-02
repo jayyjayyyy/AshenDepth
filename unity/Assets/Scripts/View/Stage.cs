@@ -6,17 +6,20 @@ using UnityEngine;
 public class Stage {
   const float High = 3.2f; const int Lights = 6; // phones manage a handful of lamps, so they follow the torches nearest to you
   Transform root; Game g; GameObject gates, challengeGates; readonly Dictionary<int, GameObject> secret = new(); // by Floor.Secret
-  readonly List<Vector3> torches = new(); readonly List<Light> lamps = new(); readonly Dictionary<Prop, (GameObject go, Light lamp)> shown = new(); readonly Light lantern;
+  readonly List<Vector3> torches = new(); readonly List<Light> lamps = new(); readonly Dictionary<Prop, (GameObject go, Light lamp)> shown = new(); readonly Light lantern, moon; public readonly List<(Vector3 at, float size, Color color)> fires = new(); // burning near you right now
   static readonly Dictionary<string, GameObject> files = new(); static readonly (int x, int y)[] Four = { (1, 0), (-1, 0), (0, 1), (0, -1) };
 
   public Stage() {
     Light Lamp(string name, Color c, float power, float range) { var l = new GameObject(name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.intensity = power; l.range = range; return l; }
-    lantern = Lamp("Lantern", new Color(1, .82f, .62f), 26, 13); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
-    RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.fog = false;
+    lantern = Lamp("Lantern", new Color(1, .78f, .55f), 20, 12);
+    // Cold light from high up behind everyone: it rims heads and shoulders, and throws their shadows toward you.
+    moon = Lamp("Moonlight", new Color(.5f, .6f, 1), 0.75f, 1); moon.type = LightType.Directional; moon.transform.rotation = Quaternion.LookRotation(new Vector3(.35f, -1, -.62f)); moon.shadowStrength = 0.85f; moon.shadowBias = 0.6f; moon.shadowNormalBias = 0.5f; Shadows(); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
+    RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = 17; RenderSettings.fogEndDistance = 42; // on in the scene too (Setup.cs), or the build leaves it out
     // Something for metal to reflect: warm light from above, dark below. Without it armor is nearly black.
     var glow = new Cubemap(8, TextureFormat.RGBA32, false); foreach (var side in new[] { CubemapFace.PositiveX, CubemapFace.NegativeX, CubemapFace.PositiveY, CubemapFace.NegativeY, CubemapFace.PositiveZ, CubemapFace.NegativeZ }) for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) glow.SetPixel(side, x, y, Color.Lerp(new Color(.12f, .11f, .14f), new Color(.62f, .52f, .44f), side == CubemapFace.PositiveY ? 1 : side == CubemapFace.NegativeY ? 0 : 1 - y / 7f));
     glow.Apply(); RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom; RenderSettings.customReflectionTexture = glow;
   }
+  public void Shadows() => moon.shadows = Saves.Kept.shadows ? LightShadows.Hard : LightShadows.None;
   public static GameObject Prop(string name, Vector3 at, float size = 1, Transform parent = null) {
     if (!files.TryGetValue(name, out var f)) files[name] = f = Resources.Load<GameObject>($"web/props/{name}");
     var go = f ? Object.Instantiate(f, parent) : new GameObject(name); go.transform.position = at; go.transform.localScale = Vector3.one * size; return go;
@@ -25,7 +28,7 @@ public class Stage {
   public void Build(Game game) {
     g = game; if (root) { Object.Destroy(root.gameObject); Resources.UnloadUnusedAssets(); } root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); secret.Clear(); gates = challengeGates = null;
     var m = g.map; var rng = new System.Random((int)(g.seed % 1000000) + m.number); var theme = g.theme != null ? Data.Themes[g.theme] : null; var stone = theme != null ? Space3.Rgb((uint)theme.stone) : Color.white;
-    RenderSettings.ambientLight = m.rest ? new Color(.34f, .27f, .22f) : new Color(.2f, .19f, .23f);
+    RenderSettings.ambientLight = m.rest ? new Color(.26f, .2f, .17f) : new Color(.125f, .12f, .17f); RenderSettings.fogColor = m.rest ? new Color(.05f, .03f, .02f) : g.theme == "frozen" ? new Color(.03f, .05f, .08f) : g.theme == "forge" ? new Color(.07f, .025f, .01f) : new Color(.022f, .018f, .034f);
     Material Mat(string name, Color c) { var mat = new Material(Resources.Load<Material>("Stone/" + name)); mat.SetColor("_BaseColor", c * stone); return mat; }
     var red = new Color(1, .74f, .68f); var warm = m.rest ? new Color(1, .88f, .74f) : Color.white;
     var parts = new Dictionary<string, Quads>(); Quads Part(string k) => parts.TryGetValue(k, out var q) ? q : parts[k] = new Quads();
@@ -47,11 +50,11 @@ public class Stage {
     Transform Group(string zone) { if (!int.TryParse(zone, out int k)) return root; if (!secret.TryGetValue(k, out var go)) { secret[k] = go = new GameObject("Secret " + k); go.transform.SetParent(root, false); } return go.transform; }
     foreach (var (name, q) in parts) {
       var go = new GameObject(name); go.transform.SetParent(Group(name.Split(' ').Last()), false);
-      go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); go.AddComponent<MeshRenderer>().sharedMaterial = Mat(name.Split(' ')[0], name.EndsWith("boss") ? red : warm);
+      go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); var skin = go.AddComponent<MeshRenderer>(); skin.sharedMaterial = Mat(name.Split(' ')[0], name.EndsWith("boss") ? red : warm); skin.shadowCastingMode = name.StartsWith("floor") ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.TwoSided;
     }
     foreach (var r in m.rooms) foreach (var (x, y, nx, ny) in new[] { (r.cx, r.y - 1, 0, 1), (r.cx, r.y + r.h, 0, -1), (r.x - 1, r.cy, 1, 0), (r.x + r.w, r.cy, -1, 0) }) {
       if (m.Open(x, y) || r.kind == "crack" || (r != m.boss && !m.rest && rng.NextDouble() < 0.35)) continue;
-      var at = Space3.At(Level.Center(x, y)) + new Vector3(nx * 1.05f, 1.9f, -ny * 1.05f); Prop("torch", at, 1, root).transform.rotation = Quaternion.LookRotation(new Vector3(nx, 0, -ny)); torches.Add(at + new Vector3(nx, 0, -ny) * 0.35f + Vector3.up * 0.5f);
+      var at = Space3.At(Level.Center(x, y)) + new Vector3(nx * 1.05f, 1.15f, -ny * 1.05f); Prop("torch", at, 1, root).transform.rotation = Quaternion.LookRotation(new Vector3(nx, 0, -ny)); torches.Add(at + new Vector3(nx, 0, -ny) * 0.4f + Vector3.up * 1.25f);
     }
     for (int i = m.open.Count(o => o) / 30; i > 0; i--) { int k = rng.Next(m.open.Length); if (m.open[k] && m.Secret(k) == 0) Prop(rng.Next(3) switch { 0 => "bone_scatter", 1 => "cave_fungi", _ => "mineral_outcrop" }, Space3.At(Level.Center(k % m.size, k / m.size)) + new Vector3((float)rng.NextDouble() - .5f, 0, (float)rng.NextDouble() - .5f) * 1.4f, 0.65f, root).transform.Rotate(0, rng.Next(360), 0); }
     gates = Gates(m.gates); challengeGates = Gates(m.challengeGates);
@@ -64,8 +67,8 @@ public class Stage {
   }
 
   public void Update(float dt) {
-    var you = Space3.At(g.p.pos); lantern.transform.position = you + new Vector3(0, 3.4f, -1); int n = 0;
-    foreach (var at in torches.OrderBy(t => (t - you).sqrMagnitude).Take(Lights)) { lamps[n].enabled = true; lamps[n].transform.position = at; lamps[n++].intensity = 14 + Mathf.PerlinNoise(Time.time * 5, n * 9) * 6; }
+    var you = Space3.At(g.p.pos); lantern.transform.position = you + new Vector3(0, 3.4f, -1); int n = 0; fires.Clear();
+    foreach (var at in torches.OrderBy(t => (t - you).sqrMagnitude).Take(Lights)) { lamps[n].enabled = true; lamps[n].transform.position = at; fires.Add((at + Vector3.down * 0.2f, 1, Flame)); lamps[n++].intensity = 14 + Mathf.PerlinNoise(Time.time * 5, n * 9) * 6; }
     for (; n < Lights; n++) lamps[n].enabled = false;
     void Slide(GameObject door, List<Tile> tiles) { if (tiles.Count > 0) door.transform.position = Vector3.MoveTowards(door.transform.position, g.level.IsWall(Level.Center(tiles[0])) ? Vector3.zero : Vector3.down * 3.4f, dt * 9); }
     Slide(gates, g.map.gates); Slide(challengeGates, g.map.challengeGates); foreach (var (k, go) in secret) go.SetActive(g.level.Shown(k));
@@ -86,8 +89,10 @@ public class Stage {
     }
     return go;
   }
+  static readonly Color Flame = new(1, .5f, .14f);
   void Move(Prop p, GameObject go, Light l, float dt) {
     bool lit = p.kind switch { "stairs" => p.on || g.bossDead, "bonfire" or "cursed" => true, "shrine" or "trial" => !p.used, _ => p.on };
+    if (lit && p.kind is ("bonfire" or "brazier" or "trial" or "pillar") && (go.transform.position - lantern.transform.position).sqrMagnitude < 500) fires.Add(p.kind == "bonfire" ? (go.transform.position + Vector3.up * 0.35f, 2.4f, Flame) : (go.transform.position + Vector3.up * 1.05f, 1.3f, p.kind == "trial" || p.color == 0 ? Flame : Space3.Rgb(p.color)));
     if (l) { l.intensity = Mathf.MoveTowards(l.intensity, lit ? p.kind == "bonfire" ? 40 : 14 : p.kind == "vent" ? (float)p.t * 5 : 0, dt * 60); l.enabled = l.intensity > 0 && (go.transform.position - lantern.transform.position).sqrMagnitude < 500; } // only the lamps you could see
     switch (p.kind) {
       case "seal": go.transform.position = Space3.At(p.pos, Mathf.MoveTowards(go.transform.position.y, p.on ? -High / 2 - 0.3f : High / 2, dt * 2.2f)); break;

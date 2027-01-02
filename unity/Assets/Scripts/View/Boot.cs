@@ -4,7 +4,7 @@ using UnityEngine.UIElements;
 
 // Starts the game, runs the simulation every frame and points the camera.
 public class Boot : MonoBehaviour {
-  public Game game; public Camera eye; public Menus menus; public Sounds sounds; Hud hud; Actors actors; Fx fx; Stage stage; VisualElement root; Rect safe; Vector3 look;
+  public Game game; public Camera eye; public Menus menus; public Sounds sounds; public Stage stage; Hud hud; Actors actors; Fx fx; VisualElement root; Rect safe; Vector3 look;
 
   [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)] static void Go() => new GameObject("Ashen Depths").AddComponent<Boot>();
 
@@ -41,7 +41,7 @@ public class Boot : MonoBehaviour {
     if (game == null) return; float dt = Mathf.Min(Time.deltaTime, 0.05f);
     if (!menus.Open) { hud.Steer(); game.Update(dt); if (game == null) return; }
     else dt = 0;
-    stage.Update(dt); fx.Update(game, dt); actors.Show(new Body[] { game.p }.Where(p => !game.p.dead).Concat(game.foes).Concat(game.allies.Where(a => a.Alive)), dt, eye);
+    stage.Update(dt); fx.Update(game, dt, stage.fires); float live = game.hitStop > 0 ? 0 : game.slowMo > 0 ? dt * 0.35f : dt; /* bodies hold still with the simulation */ actors.Show(new Body[] { game.p }.Where(p => !game.p.dead).Concat(game.foes).Concat(game.allies.Where(a => a.Alive)), live, eye);
     look = Vector3.Lerp(look, Space3.At(game.p.pos), 1 - Mathf.Exp(-9 * dt)); eye.transform.position = look + new Vector3(0, 14, -9.5f) + (dt > 0 ? Random.insideUnitSphere * (fx.shake * 0.6f) : Vector3.zero); sounds.Hear(game.p.pos); hud.Refresh(dt);
   }
   // Phones close apps without warning, so the floor is saved as it starts; here we only open the menu.

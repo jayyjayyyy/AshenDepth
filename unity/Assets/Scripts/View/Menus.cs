@@ -121,6 +121,7 @@ public class Menus : VisualElement {
   void Settings(Action done) {
     var k = Saves.Kept; var p = Panel("settings", "Settings", done, "slim"); void Steps(string name, float now, Action<float> set) { Text(p, name, "sub"); var r = Box(p, "row wrap"); foreach (var (n, v) in new[] { ("Off", 0f), ("Low", .3f), ("Medium", .6f), ("High", 1f) }) Btn(r, n, () => { set(v); boot.sounds.Volume(); Saves.Keep(); Settings(done); }, Mathf.Abs(now - v) < .21f ? "on" : ""); }
     Steps("Sound", k.sound, v => k.sound = v); Steps("Music", k.music, v => k.music = v);
+    Text(p, "Shadows", "sub"); Text(p, "Turn these off if the game feels choppy on your phone.", "dim"); var r2 = Box(p, "row wrap"); foreach (bool on in new[] { false, true }) Btn(r2, on ? "On" : "Off", () => { k.shadows = on; boot.stage.Shadows(); Saves.Keep(); Settings(done); }, k.shadows == on ? "on" : "");
   }
   void Codex(Action done) {
     var p = Panel("codex " + book, "Codex", done, "", h => Tabs(h, new[] { "Beasts", "Relics", "Notes", "Feats" }, book, n => { book = n; Codex(done); })); var all = Box(p, "wrap"); var k = Saves.Kept;

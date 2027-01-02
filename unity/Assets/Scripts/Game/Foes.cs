@@ -219,15 +219,15 @@ public partial class Game {
       case "slam": Wind("slam_wind", 1.05, "slam"); Warn(e.pos, e.Mighty ? 5 : 4, 1.05); break;
       case "charge": Wind("charge_wind", 0.75, "charge"); WarnLine(e.pos, to, 11, e.r * 2 + 0.6, 0.75); break;
       case "volley":
-        if (!e.Mighty) { e.Swing("skill", 0.2); Fan(1, 0.14, 12, 0.8, 0.45, 0xff6a2a, "fire"); }
-        else { e.Swing("skill", 0.55); WarnLine(e.pos, to, 12, 0.9, 0.55, 0xb070ff); Later(0.55, () => { if (e.dead) return; var aim = (p.pos - e.pos).Unit; int n = e.enraged ? 10 : 8; for (int i = 0; i < n; i++) Bolt(e, aim.Turn(i * 2 * Math.PI / n), 12, 18, e.def.orbs > 0 ? e.def.orbs : 0.8, 0.55, 0xb070ff, "arcane"); }); }
+        if (!e.Mighty) { e.Swing("volley", 0.2); Fan(1, 0.14, 12, 0.8, 0.45, 0xff6a2a, "fire"); }
+        else { e.Swing("volley", 0.55); WarnLine(e.pos, to, 12, 0.9, 0.55, 0xb070ff); Later(0.55, () => { if (e.dead) return; var aim = (p.pos - e.pos).Unit; int n = e.enraged ? 10 : 8; for (int i = 0; i < n; i++) Bolt(e, aim.Turn(i * 2 * Math.PI / n), 12, 18, e.def.orbs > 0 ? e.def.orbs : 0.8, 0.55, 0xb070ff, "arcane"); }); }
         Rest(0.4); break;
       case "nova": case "frost_nova": e.frost = what == "frost_nova"; double nova = e.def.novaWind > 0 ? e.def.novaWind : 1.3; Wind("nova_wind", nova, "nova"); Warn(e.pos, 7.5, nova, e.frost ? 0x9ae8ffu : 0x8a5aff); break;
-      case "hook": Wind("hook_wind", 0.8, "skill"); WarnLine(e.pos, to, 12, 1.4, 0.8, 0xd8a060); break;
-      case "pull": Wind("pull_wind", 0.9, "skill"); Say("The Warden readies its chain. Dodge!"); break;
-      case "frost_lines": { int n = e.enraged ? 8 : 6; double a = Math.Atan2(to.z, to.x); e.lines = Enumerable.Range(0, n).Select(i => a + i * 2 * Math.PI / n).ToArray(); foreach (double l in e.lines) WarnLine(e.pos, V.At(l), 13, 1.6, 1, 0x6ac8ff); Wind("lines_wind", 1, "skill"); break; }
-      case "poison_pools": for (int i = 0; i < (e.enraged ? 3 : 2); i++) Later(i * 0.6, () => { if (!e.dead) AddZone(new Zone { pos = p.pos, r = 2.4, t = 0.9, left = 7, every = 0.5, dmg = e.atk * 0.35, color = 0x8aff3a, from = e }); }); e.Swing("skill", 0.3); Rest(0.6); break;
-      case "meteor_rain": for (int i = 0; i < (e.enraged ? 4 : 3); i++) Later(i * 0.55, () => { if (!e.dead) AddZone(new Zone { pos = p.pos, r = 2.7, t = 1, left = 1, dmg = e.atk * 1.5, color = 0xff5a1a, from = e, sound = "explosion" }); }); e.Swing("skill", 0.4); Rest(0.8); break;
+      case "hook": Wind("hook_wind", 0.8, "hook"); WarnLine(e.pos, to, 12, 1.4, 0.8, 0xd8a060); break;
+      case "pull": Wind("pull_wind", 0.9, "pull"); Say("The Warden readies its chain. Dodge!"); break;
+      case "frost_lines": { int n = e.enraged ? 8 : 6; double a = Math.Atan2(to.z, to.x); e.lines = Enumerable.Range(0, n).Select(i => a + i * 2 * Math.PI / n).ToArray(); foreach (double l in e.lines) WarnLine(e.pos, V.At(l), 13, 1.6, 1, 0x6ac8ff); Wind("lines_wind", 1, "nova"); break; }
+      case "poison_pools": for (int i = 0; i < (e.enraged ? 3 : 2); i++) Later(i * 0.6, () => { if (!e.dead) AddZone(new Zone { pos = p.pos, r = 2.4, t = 0.9, left = 7, every = 0.5, dmg = e.atk * 0.35, color = 0x8aff3a, from = e }); }); e.Swing("call", 0.3); Rest(0.6); break;
+      case "meteor_rain": for (int i = 0; i < (e.enraged ? 4 : 3); i++) Later(i * 0.55, () => { if (!e.dead) AddZone(new Zone { pos = p.pos, r = 2.7, t = 1, left = 1, dmg = e.atk * 1.5, color = 0xff5a1a, from = e, sound = "explosion" }); }); e.Swing("call", 0.4); Rest(0.8); break;
       case "spit": e.Swing("attack", 0.2); Fan(e.enraged ? 2 : 1, 0.17, 11.5, 0.75, 0.5, 0x9aff4a, "venom"); Rest(); break;
       case "web": e.Swing("skill", 0.2); Fan(1, 0.2, 12, 0.6, 0.5, 0xe8e0f0, "web", 2.5); Rest(); break;
       case "breath": Wind("breath_wind", 0.9, "skill"); show(new Cue { kind = "warncone", a = e.pos, b = to, r = 10, w = 70, time = 0.9, color = 0xff3020 }); break;
@@ -237,7 +237,7 @@ public partial class Game {
       default: { // summon_*
         string id = what switch { "summon_skeletons" => "skeleton", "summon_goblins" => "goblin", "summon_imps" => "imp", "summon_spiders" => "spider", _ => "ogre" };
         for (int n = Math.Min(id == "ogre" ? 1 : e.Mighty ? 3 : 2, 6 - foes.Count(x => x.summoned)); n > 0; n--) { var at = e.pos + V.At(Rand(0, 6.28)) * 2.5; if (!level.IsWall(at)) { Spawn(id, at, summoned: true); Ring(at, 1.3, 0xb070ff); } }
-        e.Swing("skill", 0.4); Rest(); break;
+        e.Swing("call", 0.4); Rest(); break;
       }
     }
   }

@@ -6,12 +6,36 @@ import { loadProp } from "../src/game/props.js";
 import { textures } from "../src/game/textures.js";
 import { sfx, SOUND_NAMES } from "../src/game/sfx.js";
 import { Music } from "../src/game/music.js";
+import moves from "./unity-moves.json";
 
 const base64 = (buf) => new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.readAsDataURL(new Blob([buf])); });
 const gltf = async (root, animations = []) => {
   root.traverse((o) => { if (o.isMesh) for (const k in o.material) if (o.material[k]?.isTexture) o.material[k].userData.mimeType = o.material.transparent || o.material.alphaTest ? "image/png" : "image/jpeg"; });
   return new GLTFExporter().parseAsync(root, { animations, maxTextureSize: 1024 });
 };
+
+// The motions a model borrows from others: [name, clip, strike]. Every bone keeps its own rest pose and turns away from it as
+// the other one does, and the hips travel in proportion, the way merge-clips.mjs --retarget does it.
+const spot = (n) => ({ spine02: "spine", spine01: "spine1", spine: "spine2" })[n] ?? n; // Meshy's spine names, and everyone else's
+const bones = (a) => { const all = {}; a.body.traverse((o) => { if (o.isBone) all[o.name.toLowerCase()] ??= o; }); const low = !!all.spine02; return Object.fromEntries(Object.entries(all).map(([n, o]) => [low ? spot(n) : n, o])); };
+export async function borrowed(key, a) {
+  const out = [], mine = bones(a);
+  for (const [name, from] of Object.entries(moves[key] ?? {})) {
+    if (a.anim.attacks[name]) continue;
+    const [who, which] = from.split("."); await ensureModels([who]); const b = who === key ? a : new Avatar(who, 1); b.mixer.stopAllAction();
+    const theirs = bones(b), home = new Map(Object.entries(theirs).map(([n, o]) => [o.name, n])), move = b.anim.attacks[which], tracks = [];
+    if (!move) throw new Error(`${key}.${name}: there is no ${from}`);
+    const grow = Math.abs(mine.hips.position.y || 1) / Math.abs(theirs.hips.position.y || 1), q = new THREE.Quaternion();
+    for (const t of move.full.tracks) {
+      const [bone, what] = [t.name.slice(0, t.name.lastIndexOf(".")), t.name.slice(t.name.lastIndexOf(".") + 1)], id = home.get(bone), to = mine[id]; if (!to) continue;
+      const v = Float32Array.from(t.values);
+      if (what === "quaternion") { const turn = to.quaternion.clone().multiply(theirs[id].quaternion.clone().invert()); for (let i = 0; i < v.length; i += 4) q.fromArray(v, i).premultiply(turn).toArray(v, i); tracks.push(new THREE.QuaternionKeyframeTrack(`${to.name}.quaternion`, t.times, v)); }
+      else if (what === "position" && id === "hips") { for (let i = 0; i < v.length; i += 3) for (const [k, x] of ["x", "y", "z"].entries()) v[i + k] = to.position[x] + (v[i + k] - theirs.hips.position[x]) * grow; tracks.push(new THREE.VectorKeyframeTrack(`${to.name}.position`, t.times, v)); }
+    }
+    out.push([name, new THREE.AnimationClip(name, move.full.duration, tracks), move.strike]);
+  }
+  return out;
+}
 
 // One metre tall, feet on the floor, weapons in hand. An attack's name ends in the moment its blow lands: "attack@0.53".
 export async function model(key) {
@@ -23,6 +47,7 @@ export async function model(key) {
   const gait = (k) => { const g = a.motion.info?.[k]; return g ? `${k}~${(g.speed * a.motion.scale()).toFixed(3)}~${g.feet[0].strike.toFixed(3)}` : k; }; // the speed a stride was made for, one metre tall
   add(a.anim.idle, "idle"); add(a.anim.run, gait("run")); if (a.anim.walk !== a.anim.run) add(a.anim.walk, gait("walk"));
   for (const [k, m] of Object.entries(a.anim.attacks)) add(m.full, `${k}@${m.strike.toFixed(3)}`); // every ability with a motion of its own too
+  for (const [k, clip, strike] of await borrowed(key, a)) add(clip, `${k}@${strike.toFixed(3)}`);
   body.traverse((o) => { if (o.isMesh) o.material.emissiveIntensity = Math.min(1, o.material.emissiveIntensity); });
   // A wrapper keeps every clip's path the same however many things sit beside the body.
   const root = new THREE.Scene(); body.name ||= "body"; root.add(body); const mark = new THREE.Object3D(); mark.name = "mark"; root.add(mark);

@@ -156,7 +156,7 @@ public partial class Game {
     var at = Nearest(p.pos, basic ? 13 : 15); var dir = at != null ? (at.pos - p.pos).Unit : p.face;
     double wind = basic ? 0.2 : 0.3, dur = basic ? 0.42 : 0.55;
     p.aim = dir; p.aimT = dur; if (!Moving) p.face = dir;
-    p.Swing(basic ? "attack" : "skill", wind); p.swing = new Swing { strikeIn = wind, dur = dur, dir = dir, step = basic ? 0.42 : 0.72, left = basic ? 0.42 : 0.72 };
+    p.Swing(basic ? "attack" : id, wind); // an ability plays the motion made for it p.swing = new Swing { strikeIn = wind, dur = dur, dir = dir, step = basic ? 0.42 : 0.72, left = basic ? 0.42 : 0.72 };
     if (basic) p.cds[id] = Math.Max(p.cds[id], wind + 0.14);
     var effects = Data.Abilities[id].effects; double power = Rules.Power(hero, id).dmg; bool steady = false;
     if (basic && hero.classId == "archer" && p.stillT >= 0.8) { steady = true; p.stillT = 0; Ring(p.pos, 1.2, 0xffd24a, 0.25); } // Steady Aim: a heavy piercing shot
