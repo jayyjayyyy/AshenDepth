@@ -51,6 +51,10 @@ export function classGlyph(classId, variation = 0) {
         return [Math.cos(a) * r, 0.04 + (1 - t) * 0.32, Math.sin(a) * r];
       }, 28, 0.045);
       break;
+    case "necromancer":
+      polygon(0.95, 5, 0.05, phase);
+      for (let j = 0; j < 5; j++) { const a = j * TAU / 5 + phase, b = a + TAU * 0.4; stroke([[Math.cos(a) * 0.95, 0.05, Math.sin(a) * 0.95], [Math.cos(b) * 0.95, 0.05, Math.sin(b) * 0.95]]); }
+      break;
     case "archer":
       for (let j = -2; j <= 2; j++) curve(t => {
         const z = (t - 0.5) * 1.85;

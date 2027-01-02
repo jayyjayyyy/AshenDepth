@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the game's rules without Unity: cd unity/Tests, then dotnet run -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><LangVersion>9.0</LangVersion><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><Compile Remove="View/**" /><Compile Include="../Assets/Scripts/Core/*.cs" /><Compile Include="../Assets/Scripts/Game/*.cs" /></ItemGroup>
+</Project>

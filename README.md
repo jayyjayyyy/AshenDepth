@@ -62,7 +62,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 
 ## How the game works
 
-- **Classes:** Samurai, Mage, Heavy Knight, Death Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
+- **Classes:** Samurai, Mage, Heavy Knight, Death Knight, Necromancer, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
 - **Class passives:**
   - **Death Knight, Raise the Fallen:** enemies you kill leave a soul for 5 seconds. Walk over it to raise a ghoul for 20 seconds (2 at once, 3 after learning Army of the Dead).
   - **Jester, Chaos Deck:** draws a card every 6 seconds (up to 3). Tap the card button (or R) to play the oldest one: **Swap** (trade places with an enemy and stun it), **Wild Card** (usually a 6-second buff, sometimes a curse), **Joker** (nearby enemies fight each other) or **Fool's Luck** (for 20 seconds a killing blow leaves you at 25% health).
@@ -97,6 +97,9 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 - **Embers ✹:** dropped by enemies (a few from regular enemies, more from mini-bosses, bosses and golden enemies). Spend them at the trader's **Reforge** tab: each reforge adds 8% to a weapon, armor or accessory's stats, up to +10, and costs more each level (rarer and deeper gear costs more too). A reforge can fail: 5% going to +1, 4% more each level after (41% for the last step to +10). A failed try leaves the item as it was and gives back 30% of the embers. At **+5 or higher**, gear can be reforged up a rarity tier (common → rare → epic → legendary): it keeps its gains, scaled up to the new rarity, picks up one extra stat, and its reforge level starts again at +0 so it can climb again. Ascending costs more embers and has the same fail chance and 30% refund. Mythics and boss-soul weapons can't ascend. If you die, the embers you picked up since your last rest stay near the start of the floor you died on. Get back there to collect them; die again first and they're gone.
 - **Kindling the bonfire:** at a bonfire you can also burn embers for one blessing that lasts until the next bonfire: **Blaze** (+20% attack), **Hearthfire** (+25% max health), **Keen Flame** (+12% crit) or **Warding Fire** (+30% defense). It costs more the deeper you are, and picking another replaces it.
 - **Floor curses:** every regular floor after the first has one: **Pitch Dark** (your light barely reaches), **Bloodless** (no natural healing, potions heal half), **Volatile Dead** (enemies burst a moment after dying), **Frenzied** (faster enemies), **Brittle** (everyone takes 25% more damage) or **Ember Tide** (double embers, tougher enemies). Each pays extra embers. The curse shows under your health bars.
+- **Themed floors:** about half the floors from floor 3 down. **Flooded Crypt** (deep water slows anyone in it), **Burning Forge** (fire vents all over) or **Frozen Catacombs** (a ring of frost gathers under you now and then; leave it or freeze for 2 seconds).
+- **Gear fits the hero:** weapons and armor mostly raise the main stat of the class they're for, with a little attack or defense on top. Accessories can raise anything, but by less.
+- **Other ways to play** (title screen): **Daily Dungeon**, **Boss Rush** (only bosses, scored, never touches your save) and **Run Rules** (pick rules such as Glass Cannon for a whole run).
 - **The ash meter:** a thin bar under your health fills while you explore a floor (it pauses once you're in the boss room). When it's full an **Ash Hunter** comes for you: tough, fast, and it never stops chasing, not even if you go invisible. Another follows every 75 seconds. Killing one pays a big pile of embers.
 - **Boss souls:** every floor boss drops its soul. At the trader's **Souls** tab, a soul plus embers forges that boss's own legendary weapon (a type your class can use) with a special effect, e.g. the **Wardenchain** drags enemies to you, **Cindermaw** crits explode, **Malgrave's** heals you as you hit, **Hollowstone** sends out a shockwave every 6th hit.
 - **The Ashmonger:** walk past a bonfire without resting and a shady trader waits somewhere on the next floor (purple on the map). Rarer gear than the old trader, at a steep price, and a pile of embers for gold. Skipping the rest means no heal and no save, so it's a gamble.
@@ -267,3 +270,17 @@ Until you add your own key, APKs are signed with a shared test key (`android/app
 5. The next build signs with your key. Uninstall the old app, install the new APK, and restore your code.
 
 To sign a build on your own computer, set `ASHEN_KEYSTORE_FILE` to the path of your `.jks` file plus the same three password and alias settings before running Gradle.
+
+## Unity version
+
+The folder `unity/` holds the game rewritten for Unity 6.7 (6000.7.0f1). The web version stays the source for data and art:
+
+- `node tools/export-unity-data.mjs` turns `src/data` into `Data.g.cs`. Run it after changing a table.
+- `npm run unity:assets` makes the models, sounds and icons Unity imports (not kept in git).
+- `dotnet run --project unity/Tests` checks the rules against the web version and plays every hero without graphics.
+
+**Open it in Unity:** run `npm ci`, `npx playwright install chromium` and `npm run unity:assets`, open the `unity` folder, then choose **Ashen Depths > Set up** and press Play. Commit the `.meta` files Unity makes the first time.
+
+**Android app from GitHub:** make a free Unity account, sign in once and accept its terms, then add the repository secrets `UNITY_EMAIL` and `UNITY_PASSWORD` (Settings > Secrets and variables > Actions). Run the **Unity** workflow from the Actions tab; the APK is on the run's page. It installs beside the web version, with its own saves.
+
+Still different from the web version: its backup codes and saves can't be read by the Unity one, and cloth uses one stiffness for everyone. Controllers are mapped for Android only.

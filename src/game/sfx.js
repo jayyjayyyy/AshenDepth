@@ -40,6 +40,7 @@ export const ABILITY_SFX = {
   arrow_shot: "bow", multishot: "bow_multi", rain_of_arrows: "bow_volley", evasive_roll: "roll", piercing_shot: "bow_heavy", explosive_arrow: "bow", eagle_eye: "focus",
   juggled_dagger: "throw", knife_fan: "throw_fan", smoke_and_mirrors: "smoke", jack_in_the_box: "trap_set", wild_card: "card_flip", confetti_cannon: "confetti", grand_finale: "fuse_long",
   runeblade_strike: "rune_slash", death_grip: "chain", blood_boil: "blood_boil", bone_armor: "bone_armor", soul_reaper: "reaper", army_of_the_dead: "raise_dead", death_coil: "death_coil",
+  soul_bolt: "death_coil", raise_skeletons: "raise_dead", bone_spear: "throw", spirit_shield: "bone_armor", dark_pact: "blood_boil", bone_prison: "earth_cast", soul_harvest: "reaper", grave_blight: "venom", life_siphon: "death_coil", wailing_spirits: "death_coil", bone_titan: "raise_dead",
   twin_blades: "slash_quick", snare_trap: "trap_set", call_wolf: "howl", healing_herbs: "heal", venom_blades: "venom", hunters_volley: "bow_multi", alpha_pack: "howl",
   heavenly_severance: "dash_slash", cataclysm: "meteor_call", titans_wrath: "ground_slam", starfall_barrage: "bow_volley", curtain_call: "fuse_long", lichs_dominion: "raise_dead", call_of_the_wild: "howl",
 };
@@ -66,7 +67,7 @@ const ATTACK_CLIP = {
   zombie: "fist_smash", ghoul: "fist_smash", colossus: "fist_smash",
   stalker: "claw", ashhunter: "claw",
   archer: "bow_shot",
-  mage: "spell_cast", lich: "spell_cast", lichlord: "spell_cast", plaguemother: "spell_cast", frostsprite: "spell_cast", miretoad: "spell_cast",
+  mage: "spell_cast", necromancer: "spell_cast", lich: "spell_cast", lichlord: "spell_cast", plaguemother: "spell_cast", frostsprite: "spell_cast", miretoad: "spell_cast",
   dragon: "fire_breath", drake: "fire_breath",
   wolf: "bite", bonehound: "bite", cerberus: "bite", kingcobra: "bite",
   gravemoth: "wing_buffet", matriarch: "wing_buffet",

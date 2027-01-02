@@ -416,12 +416,12 @@ export class Motion {
       const P = av.parts;
       if (P?.cape) { P.cape.rotation.x += clamp(-lagX, -0.1, 0.5); P.cape.rotation.z += lagZ * 0.6; }
       if (P?.tail) P.tail.rotation.y += lagYaw;
-      applyCreatureMotion(this.creatureRig, S);
+      applyCreatureMotion(this.creatureRig, S, av.time);
       return;
     }
     this.humanoid(dt, { dip, hx, hz, px, pz, lagYaw, lagX, lagZ, S });
     this.chains(lagYaw, lagX, lagZ);
-    applyCreatureMotion(this.creatureRig, S);
+    applyCreatureMotion(this.creatureRig, S, av.time);
   }
 
   // World-space x/z turned into the character's own x/z.
