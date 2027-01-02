@@ -51,7 +51,7 @@ const BAG_SIZE = 30;
 // Summoned helpers: speed, damage (x player attack), look.
 // ranged: shoots from this distance. taunt: enemies this close attack it instead of you.
 // heal: heals you this share of max health every 3 seconds.
-const ALLIES = {
+export const ALLIES = {
   // Jester's Mirror Image card: stands still and pulls enemies onto itself.
   decoy: { speed: 0, dmg: 0, height: 1.85, color: 0xff6ad5, hpPct: 0.6, taunt: 9, model: "player_jester" },
   // Ranger wolves stay until they die (no timer) and follow you to the next floor.

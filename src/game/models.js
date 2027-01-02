@@ -1228,7 +1228,7 @@ function prepareClips(gltf, model) {
   const attack = exact("attack")
     || rest.find((c) => /^attack/i.test(c.name) && !isAlt(c) && !isOld(c))
     || find(rest.filter((c) => !isAlt(c) && !isOld(c)), "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot", "stab", "chop", "bite", "pounce", "breath", "flare", "nibble", "lunge", "volley");
-  const run = find(all, "run", "walk");
+  const run = find(all, "run") || find(all, "walk");
   // Legs = the hips and everything under the thighs.
   const legs = new Set();
   let hips = null, root = null;

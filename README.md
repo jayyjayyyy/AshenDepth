@@ -270,3 +270,17 @@ Until you add your own key, APKs are signed with a shared test key (`android/app
 5. The next build signs with your key. Uninstall the old app, install the new APK, and restore your code.
 
 To sign a build on your own computer, set `ASHEN_KEYSTORE_FILE` to the path of your `.jks` file plus the same three password and alias settings before running Gradle.
+
+## Unity version
+
+The folder `unity/` holds the game rewritten for Unity 6.7 (6000.7.0f1). The web version stays the source for data and art:
+
+- `node tools/export-unity-data.mjs` turns `src/data` into `Data.g.cs`. Run it after changing a table.
+- `npm run unity:assets` makes the models, sounds and icons Unity imports (not kept in git).
+- `dotnet run --project unity/Tests` checks the rules against the web version and plays every hero without graphics.
+
+**Open it in Unity:** run `npm ci`, `npx playwright install chromium` and `npm run unity:assets`, open the `unity` folder, then choose **Ashen Depths > Set up** and press Play. Commit the `.meta` files Unity makes the first time.
+
+**Android app from GitHub:** make a free Unity account, sign in once and accept its terms, then add the repository secrets `UNITY_EMAIL` and `UNITY_PASSWORD` (Settings > Secrets and variables > Actions). Run the **Unity** workflow from the Actions tab; the APK is on the run's page. It installs beside the web version, with its own saves.
+
+Still different from the web version: its backup codes and saves can't be read by the Unity one, and cloth uses one stiffness for everyone. Controllers are mapped for Android only.

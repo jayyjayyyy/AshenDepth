@@ -1,6 +1,6 @@
 // What the trader says when you open the shop. The first line that fits is picked from;
 // each entry's `when` gets a small summary of your situation.
-const LINES = [
+export const LINES = [
   { when: (s) => s.secretSeen, say: ["You again. Don't try anything this time.", "I've got a long memory, friend. Longer than your blade."] },
   { when: (s) => s.lowHp, say: ["You're bleeding on my floor. Buy a potion before you drop.", "You look half dead. The fire's right there, you know."] },
   { when: (s) => s.ngPlus, say: ["Back again? The deep remembers you. So do I.", "Second time down. Prices went up. Not personal."] },
