@@ -268,8 +268,7 @@ test("every character with cloth gets it", async ({ page }) => {
 // A shader mistake only shows up when it is drawn (afterEach fails on any console error).
 test("every danger zone draws, for foes and for the player", async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => { window.__menus.openClassSelect("mage"); window.__menus.root.querySelector("[data-act=go]").click(); });
-  await page.waitForFunction(() => window.__game.level && !window.__game.paused);
+  await start(page, "mage");
   const drawn = await page.evaluate(() => {
     const g = window.__game, p = g.player.pos, n = g.fx.items.length;
     g.fx.telegraph(p, 4, 5); g.fx.telegraph(p, 4, 5, 0x8fdcff, { foe: false });

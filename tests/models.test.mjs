@@ -75,3 +75,19 @@ const owner = {};
 for (const [who, list] of Object.entries(manifest.held)) for (const { weapon } of list) { assert.ok(!owner[weapon] || owner[weapon] === who, `${who} and ${owner[weapon]} share ${weapon}`); owner[weapon] = who; }
 
 console.log("models tests passed");
+
+// Stiff open fingers close round the handle: nothing is left sticking out past the grip.
+{
+  const { closeHands, KNUCKLE, CURL_R } = await import("../src/game/grip.js");
+  for (const name of ["RightHand", "LeftHand"]) {
+    const geo = new THREE.BoxGeometry(0.03, 0.2, 0.08, 1, 20, 1).translate(0, 0.1, 0), n = geo.attributes.position.count;
+    geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+    geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(Float32Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
+    const bone = new THREE.Bone(); bone.name = name;
+    const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial()); mesh.add(bone); mesh.bind(new THREE.Skeleton([bone]));
+    closeHands(new THREE.Group().add(mesh), [{ bone: name, weapon: "sword" }]);
+    const box = new THREE.Box3().setFromBufferAttribute(geo.attributes.position), side = name === "RightHand" ? -1 : 1;
+    assert.ok(box.max.y < KNUCKLE + CURL_R * 2 + 0.02, `${name}: fingertips still at ${box.max.y.toFixed(3)}`);
+    assert.ok(side * (side < 0 ? box.min.x : box.max.x) > CURL_R * 1.5, `${name}: fingers wrap the palm side`);
+  }
+}

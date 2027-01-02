@@ -5,12 +5,12 @@ import { abilityIcon as icon, gearIcon, potionIcon } from "./icons.js";
 // Skill tree: each path glows in its stat's color, with a rune for the stat.
 const STAT_COLOR = { hp: "#ff4a4a", mp: "#4a9bff", atk: "#ff8a2a", def: "#a8c0dc", crit: "#ffd24a", speed: "#3fe0b8", lifesteal: "#e0204a", cdr: "#b48cff" };
 const STAT_GLYPH = { hp: "♥", mp: "✧", atk: "⚔", def: "⛉", crit: "✶", speed: "»", lifesteal: "♦", cdr: "⟳" };
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
 import { SHRINES, OFFERINGS, shrineDef } from "../data/shrines.js";
-import { RELICS } from "../data/relics.js";
+import { RELICS, RELIC_IDS } from "../data/relics.js";
 import { LORE } from "../data/lore.js";
 import { traderLine } from "../data/trader.js";
-import { achievementList, loreFound, trackStat, getFlag } from "../game/feats.js";
+import { achievementList, loreFound, getFlag } from "../game/feats.js";
 import { music } from "../game/music.js";
 import { ASCENSION_RULES, ASCENSION_GOAL, unlockedAscension, ascensionMods } from "../data/ascension.js";
 import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.js";
@@ -20,7 +20,7 @@ import { loadSave, loadFloorSave, saveLostEmbers, clearSave, exportBackup, readB
 import { heroPreload } from "../game/hero-preload.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
-import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, SOUL_BOONS, MAX_BOON_STACKS, TRIUMPH_STACKS, boonText, absorbSoul, activeTriumph, breakdownSouls, breakDown, bindLostSouls, LOST_PER_SOUL, dailyKey, dailyBest, dailyScore, recordDaily } from "../game/runmods.js";
+import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, SOUL_BOONS, MAX_BOON_STACKS, TRIUMPH_STACKS, boonText, absorbSoul, activeTriumph, breakdownSouls, breakDown, bindLostSouls, LOST_PER_SOUL, dailyKey, dailyBest, dailyScore, recordDaily, RUSH, RUN_RULES, THEMES } from "../game/runmods.js";
 import { BOSSES } from "../data/enemies.js";
 import { sfx, VOLUME_LEVELS } from "../game/sfx.js";
 
@@ -139,9 +139,11 @@ export class Menus {
       <div class="title-btns">${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · ${loadFloorSave() ? `Start of floor ${c.floor}` : `Floor ${c.floor} bonfire`}</span></button>` : ""}
       <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
       <button class="btn" data-act="codex">Codex</button>
-      <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Today's best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same dungeon for everyone today"; })()}</span></button></div>
+      <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Best today: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same for everyone"; })()}</span></button>
+      <button class="btn" data-act="rush">Boss Rush<span class="sub">${(() => { const b = dailyBest(RUSH); return b ? `Best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Nothing but bosses"; })()}</span></button>
+      <button class="btn" data-act="rules">Run Rules<span class="sub">Bend the rules</span></button></div>
       <div class="title-small"><button class="btn small" data-act="guide">How to play</button><button class="btn small" data-act="backup">Back up or restore</button></div>
-      ${c ? `<div class="empty-note">Starting a new game replaces your saved run. The daily dungeon doesn't touch it.</div>` : ""}</div>
+      ${c ? `<div class="empty-note">Starting a new game replaces your saved run. Daily Dungeon and Boss Rush don't touch it.</div>` : ""}</div>
     `, "title-screen");
     this.on("[data-act=guide]", () => this.openGuide(() => this.openTitle()));
     this.on("[data-act=backup]", () => this.openBackup());
@@ -156,13 +158,17 @@ export class Menus {
     });
     this.on("[data-act=new]", () => this.openClassSelect(undefined, false));
     this.on("[data-act=daily]", () => this.openClassSelect(undefined, true));
+    this.on("[data-act=rush]", () => this.openClassSelect(undefined, RUSH));
+    this.on("[data-act=rules]", () => this.openClassSelect(undefined, "rules"));
     this.on("[data-act=codex]", () => this.openCodex(() => this.openTitle()));
   }
 
   // Hero select: pick from a dropdown, then see that one hero's model, stats and abilities.
-  openClassSelect(selected = this.lastHero || "samurai", daily = this.dailyPick || false) {
-    if (!heroPreload.ready && !this.heroFallback) { this.openHeroLoading(selected, daily); return; }
-    this.lastHero = selected; this.dailyPick = daily;
+  // mode: false (normal run), true (daily), RUSH, or "rules" (a normal run with run rules).
+  openClassSelect(selected = this.lastHero || "samurai", mode = this.modePick || false) {
+    if (!heroPreload.ready && !this.heroFallback) { this.openHeroLoading(selected, mode); return; }
+    this.lastHero = selected; this.modePick = mode;
+    const daily = mode === "rules" ? false : mode, rules = this.rulePick ||= new Set();
     const c = CLASSES[selected];
     // Bars run from the lowest to the highest value among all heroes, so the differences are easy to see.
     const all = CLASS_ORDER.map((id) => CLASSES[id].base);
@@ -196,28 +202,30 @@ export class Menus {
       <div class="panel-body hero-body">
         <div class="hero-view" id="hero-view"><div class="hint">Drag to turn</div></div>
         <div class="hero-info">
-          <h2>${c.name}${daily ? `<small>Daily Dungeon</small>` : ""}</h2><p class="blurb">${c.blurb}</p>${lockNote}
+          <h2>${c.name}${mode ? `<small>${modeName(mode)}</small>` : ""}</h2><p class="blurb">${c.blurb}</p>${lockNote}
           ${daily ? "" : `<p class="diff-note"><b>${difficulty(this.diffPick).name}:</b> ${esc(difficulty(this.diffPick).desc)}</p>`}
           ${this.ascPick && !daily ? `<ul class="asc-rules">${ASCENSION_RULES.slice(0, this.ascPick).map((r, i) => `<li><b>A${i + 1}</b> ${esc(r.text)}</li>`).join("")}</ul>` : ""}
           ${daily ? "" : `<p class="best-note">${best ? `Deepest floor with this hero on ${difficulty(this.diffPick).name}: <b>${best}</b>` : "No runs with this hero on this difficulty yet."}${ascMax ? "" : ` Reach floor ${ASCENSION_GOAL} to unlock Ascension.`}</p>`}
+          ${mode === "rules" ? `<div class="slot-label">Run rules (pick any)</div><div class="rule-picks">${Object.entries(RUN_RULES).map(([id, R]) => `<button class="relic" data-rule="${id}" aria-pressed="${rules.has(id)}"><span class="ri">${R.icon}</span><b>${esc(R.name)}</b><small>${esc(R.desc)}</small></button>`).join("")}</div>` : ""}
           <div class="mini-stats">${bars}</div>
           <ul class="abilities">${passive}${abl}</ul>
         </div>
       </div></div>`);
     // Hook up the controls first so a problem with the 3D preview can never block starting the game.
-    this.on("[data-hero]", (el) => this.openClassSelect(el.dataset.hero, daily));
+    this.on("[data-hero]", (el) => this.openClassSelect(el.dataset.hero, mode));
+    this.on("[data-rule]", (el) => { const id = el.dataset.rule; if (!rules.delete(id)) rules.add(id); el.setAttribute("aria-pressed", rules.has(id)); });
     this.on("[data-act=back]", () => this.openTitle());
     this.root.querySelector("#diff-pick")?.addEventListener("change", (e) => {
       this.diffPick = e.target.value;
       try { localStorage.setItem("ashen-depths-difficulty", this.diffPick); } catch { /* ignore */ }
-      this.openClassSelect(selected, daily);
+      this.openClassSelect(selected, mode);
     });
     this.on("[data-act=go]", () => {
       if (!isUnlocked(selected)) return;
-      if (daily) { this.startGame(newDaily(selected)); return; } // the daily is the same for everyone: always Normal
-      this.confirmNewRun(() => this.openClassSelect(selected, false), () => this.startGame(newCharacter(selected, this.diffPick, this.ascPick || 0)));
+      if (daily) { this.startGame(newDaily(selected, daily)); return; } // the same for everyone: always Normal
+      this.confirmNewRun(() => this.openClassSelect(selected, mode), () => this.startGame({ ...newCharacter(selected, this.diffPick, this.ascPick || 0), rules: mode === "rules" ? [...rules] : [] }));
     });
-    this.root.querySelector("#asc-pick")?.addEventListener("change", (e) => { this.ascPick = +e.target.value; this.openClassSelect(selected, daily); });
+    this.root.querySelector("#asc-pick")?.addEventListener("change", (e) => { this.ascPick = +e.target.value; this.openClassSelect(selected, mode); });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
   }
@@ -355,7 +363,7 @@ export class Menus {
     if (g.daily) {
       const score = dailyScore({ floor: g.floor, bossKills: g.char.bossKills || 0, kills: g.char.kills });
       this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
-        <p>End today's daily run? Your score so far is <b>${score.toLocaleString()}</b> and counts toward today's best.</p>
+        <p>End this ${modeName(g.daily)} run? Your score so far is <b>${score.toLocaleString()}</b> and counts toward your best.</p>
         <button class="btn" data-act="no">Keep playing</button><button class="btn primary" data-act="yes">End run</button></div></div>`, "dim", true);
       this.on("[data-act=no]", () => this.openPause());
       this.on("[data-act=yes]", () => { recordDaily(g.daily, { floor: g.floor, bossKills: g.char.bossKills || 0, kills: g.char.kills }, g.char.classId); g.clearFloor(); g.char = null; this.openTitle(); });
@@ -381,13 +389,16 @@ export class Menus {
       ["Soul boons", Object.entries(ch.boons || {}).filter(([, n]) => n > 0).map(([id, n]) => `${SOUL_BOONS[id].icon}${n}`).join(" ") || "None"],
       ["Difficulty", `${difficulty(ch.difficulty).name}${ch.ascension ? ` · Ascension ${ch.ascension}` : ""}`]];
     const relics = (ch.relics || []).map((id) => RELICS[id]).filter(Boolean);
+    const rules = (ch.rules || []).map((id) => RUN_RULES[id]).filter(Boolean), theme = THEMES[this.game.theme];
     const pacts = (ch.pacts || []).map((id) => SHRINES[id]).filter(Boolean);
     return `<div class="gear-grid char-grid"><div><div class="stats-list">${rows.filter(([, b]) => b !== "None" && b !== 0).map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       ${relics.length ? `<div class="slot-label">Relics</div><ul class="asc-rules">${relics.map((r) => `<li><b>${r.icon} ${esc(r.name)}</b> ${esc(r.desc)}</li>`).join("")}</ul>` : ""}
+      ${rules.length ? `<div class="slot-label">Run rules</div><ul class="asc-rules">${rules.map((r) => `<li><b>${r.icon} ${esc(r.name)}</b> ${esc(r.desc)}</li>`).join("")}</ul>` : ""}
       ${pacts.length ? `<div class="slot-label">Shrine pacts (until you rest)</div><ul class="asc-rules">${pacts.map((p) => `<li><b>${p.icon} ${esc(p.name)}</b> ${esc(p.deal)}</li>`).join("")}</ul>` : ""}
       </div></div>
       <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>
       ${CURSES[this.game.curse] ? `<p class="empty-note"><b>${esc(CURSES[this.game.curse].name)}:</b> ${esc(curseText(this.game.curse))}</p>` : ""}
+      ${theme ? `<p class="empty-note"><b>${esc(theme.name)}:</b> ${esc(theme.desc)}</p>` : ""}
       <p class="empty-note">The ash meter under your bars fills while you explore. When it's full an Ash Hunter comes for you. It pauses once you're in the boss room.</p>`;
   }
 
@@ -786,10 +797,17 @@ export class Menus {
 
   codexHtml() {
     const tab = this.codexTab || "beasts";
-    const tabs = `<div class="tabs codex-tabs">${[["beasts", "Bestiary"], ["journal", "Journal"], ["ach", "Achievements"]].map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-ctab="${k}">${n}</button>`).join("")}</div>`;
+    const tabs = `<div class="tabs codex-tabs">${[["beasts", "Bestiary"], ["relics", "Relics"], ["journal", "Journal"], ["ach", "Achievements"]].map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-ctab="${k}">${n}</button>`).join("")}</div>`;
     if (tab === "journal") return tabs + this.journalHtml();
+    if (tab === "relics") return tabs + this.relicsHtml();
     if (tab === "ach") return tabs + this.achievementsHtml();
     return tabs + this.bestiaryHtml();
+  }
+
+  relicsHtml() {
+    const mine = this.game.char?.relics || [];
+    return `<div class="empty-note" style="margin-top:0">Beat a floor boss to choose 1 of 3. Relics last for the whole run.${mine.length ? ` You have ${mine.length} of ${RELIC_IDS.length}.` : ""}</div><div class="codex-grid">${RELIC_IDS.map((id) => `
+      <div class="codex-card ${mine.includes(id) ? "ach-done" : ""}"><div class="cn">${RELICS[id].icon} ${esc(RELICS[id].name)}${mine.includes(id) ? " ✓" : ""}</div><div class="s">${esc(RELICS[id].desc)}</div></div>`).join("")}</div>`;
   }
 
   // Lore notes found on any run.
@@ -837,11 +855,11 @@ export class Menus {
     if (game.daily) {
       const r = game.dailyResult || { score: 0, best: 0 };
       const id = game.char.classId;
-      this.render(`<div class="death-main"><h1>You Died</h1>${by}<p>Daily Dungeon · Floor ${game.floor} · Level ${game.char.level}</p>
-        <p>Score <b>${r.score.toLocaleString()}</b>${r.isBest ? " · new best today!" : ` · today's best ${r.best.toLocaleString()}`}</p>
-        <button class="btn primary" data-act="again">Try today's dungeon again</button>
+      this.render(`<div class="death-main"><h1>You Died</h1>${by}<p>${modeName(game.daily)} · Floor ${game.floor} · Level ${game.char.level}</p>
+        <p>Score <b>${r.score.toLocaleString()}</b>${r.isBest ? " · new best!" : ` · best ${r.best.toLocaleString()}`}</p>
+        <button class="btn primary" data-act="again">Try again</button>
         <button class="btn" data-act="title">Title screen</button></div>${this.runSummaryHtml(game.char)}`, "death");
-      this.on("[data-act=again]", () => this.startGame(newDaily(id)));
+      this.on("[data-act=again]", () => this.startGame(newDaily(id, game.daily)));
       this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
       return;
     }
@@ -856,13 +874,15 @@ export class Menus {
         if (hero) this.startGame(hero); else this.openTitle();
       } catch { this.openTitle(); }
     });
-    this.on("[data-act=retry]", () => { const id = game.char.classId, dif = game.char.difficulty, asc = game.char.ascension || 0; this.confirmNewRun(() => this.openDeath(game), () => this.startGame(newCharacter(id, dif, asc))); });
+    this.on("[data-act=retry]", () => { const { classId, difficulty: dif, ascension, rules } = game.char; this.confirmNewRun(() => this.openDeath(game), () => this.startGame({ ...newCharacter(classId, dif, ascension || 0), rules })); });
     this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
   }
 }
 
-function newDaily(classId) {
+const modeName = (mode) => (mode === RUSH ? "Boss Rush" : mode === "rules" ? "Run Rules" : "Daily Dungeon");
+
+function newDaily(classId, mode) {
   const c = newCharacter(classId);
-  c.daily = dailyKey();
+  c.daily = mode === RUSH ? RUSH : dailyKey();
   return c;
 }

@@ -34,7 +34,9 @@ export const GEAR_TYPES = {
   shortbow: "Shortbow", recurve: "Recurve Bow", composite: "Composite Bow", studded: "Studded Leather", gambeson: "Gambeson", duster: "Duster",
   clubs: "Juggling Clubs", warfans: "War Fans", stiletto: "Stiletto", harlequin: "Harlequin Suit", doublet: "Doublet", patchwork: "Patchwork Vest",
   boneaxe: "Bone Axe", morningstar: "Morningstar", glaive: "Glaive", boneplate: "Bone Plate", dreadplate: "Dread Plate", gravemail: "Grave Mail",
-  sickles: "Twin Sickles", spear: "Hunting Spear", machete: "Machete", furcloak: "Fur Cloak", scout: "Scout Leathers", bark: "Barkskin Armor",
+  sickles: "Twin Sickles", gravestaff: "Grave Staff", skullscepter: "Skull Scepter", bonewand: "Bone Wand", deathtome: "Death Tome", soullantern: "Soul Lantern", soulscythe: "Soul Scythe",
+  boneraiment: "Bone Raiment", gravecloth: "Gravecloth",
+  spear: "Hunting Spear", machete: "Machete", furcloak: "Fur Cloak", scout: "Scout Leathers", bark: "Barkskin Armor",
 };
 export const CLASS_GEAR = {
   samurai: { weapon: ["katana", "odachi", "naginata", "wakizashi", "tachi", "yari"], armor: ["lamellar", "mail", "leathers", "domaru", "haori", "kusari"] },
@@ -43,6 +45,7 @@ export const CLASS_GEAR = {
   archer: { weapon: ["bow", "longbow", "crossbow", "shortbow", "recurve", "composite"], armor: ["leathers", "coat", "jerkin", "studded", "gambeson", "duster"] },
   jester: { weapon: ["daggers", "knives", "scepter", "clubs", "warfans", "stiletto"], armor: ["motley", "leathers", "coat", "harlequin", "doublet", "patchwork"] },
   deathknight: { weapon: ["runeblade", "greatsword", "scythe", "cleaver", "boneaxe", "morningstar", "glaive"], armor: ["plate", "mail", "cuirass", "boneplate", "dreadplate", "gravemail"] },
+  necromancer: { weapon: ["gravestaff", "skullscepter", "bonewand", "deathtome", "soullantern", "soulscythe"], armor: ["boneraiment", "gravecloth", "robes", "vestments", "mantle", "shroud"] },
   ranger: { weapon: ["twinblades", "hatchets", "huntingknife", "sickles", "spear", "machete"], armor: ["leathers", "hide", "jerkin", "furcloak", "scout", "bark"] },
 };
 const ALL_TYPES = { weapon: [...new Set(Object.values(CLASS_GEAR).flatMap((c) => c.weapon))], armor: [...new Set(Object.values(CLASS_GEAR).flatMap((c) => c.armor))] };
@@ -71,6 +74,10 @@ const LEGENDARY_NAMES = {
   accessory: ["Eye of the Abyss", "Crown Shard", "Heart of the Depths", "Phoenix Feather"],
 };
 
+// Weapons and armor made for a class mostly raise its main stat, with a little attack (weapon) or
+// defense (armor) on top. Accessories can raise anything, but by less.
+export const MAIN_STAT = { samurai: "crit", mage: "atk", knight: "def", archer: "atk", jester: "crit", deathknight: "hp", necromancer: "mp", ranger: "atk" };
+const MAIN_POWER = 1.25, SIDE_POWER = 0.6, ACCESSORY_POWER = 0.7;
 // Stats each slot leans toward (first one is guaranteed).
 const SLOT_STATS = {
   weapon: ["atk", "crit", "atk", "speed", "mp"],
@@ -158,14 +165,15 @@ let nextId = 1;
 export function makeItem(rng, slot, rarity, floor, classId = null) {
   const R = RARITY[rarity];
   const stats = {};
+  const main = slot === "accessory" ? null : MAIN_STAT[classId];
   const pool = [...SLOT_STATS[slot]];
-  const picks = [pool[0]];
+  const picks = main ? [...new Set([main, pool[0]])] : [pool[0]];
   while (picks.length < R.stats) {
     const s = pool[Math.floor(rng() * pool.length)];
     if (!picks.includes(s) || picks.length >= new Set(pool).size) picks.push(s);
   }
   for (const s of picks) {
-    const v = (STAT_BASE[s] + STAT_GROWTH[s] * floor) * R.power * (0.85 + rng() * 0.3);
+    const v = (STAT_BASE[s] + STAT_GROWTH[s] * floor) * R.power * (slot === "accessory" ? ACCESSORY_POWER : !main ? 1 : s === main ? MAIN_POWER : SIDE_POWER) * (0.85 + rng() * 0.3);
     stats[s] = round(s, (stats[s] || 0) + v);
   }
   const type = slot === "accessory" ? null : pick(rng, CLASS_GEAR[classId]?.[slot] || ALL_TYPES[slot]);
@@ -197,8 +205,8 @@ export function makeItem(rng, slot, rarity, floor, classId = null) {
 // Legendary is 75% of the previous weight. The removed weight was added to epic, so a
 // drop is still just as likely and only the top tier is thinner. Common and rare are unchanged.
 // Previous legendary — mob 0.5/8, chest 4/28, mini 3/23, boss 10/40 (shallow/deep).
-// Legendary is then cut by another 3% (LEGENDARY_RATE), moved to epic the same way.
-export const LEGENDARY_RATE = 0.97;
+// Legendary is then halved and epic cut by a quarter; what they lose goes to rare.
+export const LEGENDARY_RATE = 0.5, EPIC_RATE = 0.75;
 const LOOT_TABLES_BASE = {
   mob:   { shallow: { common: 70, rare: 26, epic: 3.625, legendary: 0.375 }, deep: { common: 22, rare: 44, epic: 28, legendary: 6 } },
   chest: { shallow: { common: 15, rare: 60, epic: 22, legendary: 3 },        deep: { common: 0, rare: 22, epic: 57, legendary: 21 } },
@@ -206,8 +214,8 @@ const LOOT_TABLES_BASE = {
   boss:  { shallow: { common: 0, rare: 50, epic: 42.5, legendary: 7.5 },     deep: { common: 0, rare: 8, epic: 62, legendary: 30 } },
 };
 const LOOT_TABLES = Object.fromEntries(Object.entries(LOOT_TABLES_BASE).map(([src, t]) => [src, Object.fromEntries(Object.entries(t).map(([depth, w]) => {
-  const cut = w.legendary * (1 - LEGENDARY_RATE);
-  return [depth, { ...w, legendary: w.legendary - cut, epic: w.epic + cut }];
+  const legendary = w.legendary * LEGENDARY_RATE, epic = w.epic * EPIC_RATE;
+  return [depth, { ...w, legendary, epic, rare: w.rare + w.legendary - legendary + w.epic - epic }];
 }))]));
 export const DEEPEST_LOOT_FLOOR = 25;
 
@@ -241,8 +249,8 @@ export function makeLoot(rng, floor, source = "mob", rarity = rollRarity(rng, fl
 // Overall loot rate: every chance-based gear drop (regular enemies and the bonus mythic/epic
 // rolls) is multiplied by this. 0.97 = 3% less loot than before.
 export const LOOT_RATE = 0.97;
-// Regular enemies drop gear 15% less often on top of that, so it isn't raining items.
-export const GEAR_DROP_RATE = 0.85;
+// Regular enemies drop gear less often on top of that (15% less, then another 25% less), so it isn't raining items.
+export const GEAR_DROP_RATE = 0.85 * 0.75;
 
 // Chance a regular enemy drops gear at all.
 export function mobDropChance(floor) { return Math.min(0.16, 0.05 + floor * 0.004) * LOOT_RATE * GEAR_DROP_RATE; }
@@ -251,12 +259,12 @@ export function randomSlot(rng) {
   return pick(rng, ["weapon", "armor", "accessory"]);
 }
 
-// Trader stock: mostly common/rare gear for the current depth, sometimes an epic.
+// Trader stock: common and rare gear for the current depth. An epic or legendary is a rare sight.
 export function traderStock(rng, floor, classId = null) {
   const items = [];
   for (let i = 0; i < 6; i++) {
     const r = rng();
-    const rarity = r < 0.08 ? "epic" : r < 0.45 ? "rare" : "common";
+    const rarity = r < 0.005 ? "legendary" : r < 0.03 ? "epic" : r < 0.45 ? "rare" : "common";
     const it = makeItem(rng, i < 2 ? ["weapon", "armor", "accessory"][i % 3] : randomSlot(rng), rarity, floor, classId);
     it.price = Math.round(it.value * 1.6);
     items.push(it);
@@ -290,6 +298,7 @@ export function makeMythic(rng, floor, attunedTo = null) {
 export const CLASS_STRENGTHS = {
   samurai: ["crit", "speed", "hp"], mage: ["mp", "crit", "def"], knight: ["def", "hp", "crit"], archer: ["crit", "mp", "def"],
   jester: ["crit", "speed", "hp"], deathknight: ["hp", "def", "crit"], ranger: ["speed", "hp", "def"],
+  necromancer: ["mp", "def", "hp"],
 };
 
 // New wild stats for a mythic at this depth.

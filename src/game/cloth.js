@@ -28,6 +28,7 @@ export const CLOTH = {
   player_archer: { top: 0.74, apron: 0.07, hem: 0.05, leg: 0.065, back: 0.07 },
   player_ranger: { top: 0.7, hem: 0.05, leg: 0.065, back: 0.07, stiff: 1.2 },
   player_deathknight: { top: 0.76, apron: 0.06, hem: 0.05, leg: 0.075, back: 0.07 },
+  player_necromancer: { top: 0.5, leg: 0.05, sleeve: 0.035, stiff: 1.2 },
   archer: { top: 0.74, apron: 0.08, hem: 0.05, leg: 0.06, back: 0.07, out: 0.17 },
   lich: { top: 0.5, leg: 0.05, sleeve: 0.045, stiff: 1.2 },
   goblin: { top: 0.48, leg: 0.065, hem: 0.24, stiff: 1.3 },

@@ -1,0 +1,4 @@
+<linker>
+  <!-- Saves are read and written by field name, so nothing in the game's own code may be stripped. -->
+  <assembly fullname="Assembly-CSharp" preserve="all"/>
+</linker>

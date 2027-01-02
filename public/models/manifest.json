@@ -8,6 +8,7 @@
     "player_jester": "player_jester.glb",
     "player_ranger": "player_ranger.glb",
     "player_deathknight": "player_deathknight.glb",
+    "player_necromancer": "player_necromancer.glb",
     "lich": "lich.glb",
     "ghoul": "ghoul.glb",
     "boss_warden": "boss_warden.glb",
@@ -56,6 +57,7 @@
     "goblin_cleaver": "weapons/goblin_cleaver.glb",
     "gaoler_hook": "weapons/gaoler_hook.glb",
     "lich_staff": "weapons/lich_staff.glb",
+    "necro_staff": "weapons/necro_staff.glb",
     "plague_staff": "weapons/plague_staff.glb",
     "warhammer": "weapons/warhammer.glb",
     "fallen_blade": "weapons/fallen_blade.glb",
@@ -88,6 +90,7 @@
       { "bone": "LeftHand", "weapon": "jester_dagger", "rot": [1.22, 0, 0], "pos": [0.036, 0.1, 0] }
     ],
     "player_deathknight": [{ "bone": "RightHand", "weapon": "runeblade", "rot": [1.5707963267948966, 0, 0] }],
+    "player_necromancer": [{ "bone": "RightHand", "weapon": "necro_staff", "rot": [1.5707963267948966, 0, 0] }],
     "boss_goblinking": [{ "bone": "RightHand", "weapon": "goblin_cleaver", "rot": [1.5707963267948966, 0, 0] }],
     "boss_gaoler": [{ "bone": "RightHand", "weapon": "gaoler_hook", "rot": [1.5707963267948966, 0, 0] }],
     "boss_lichlord": [{ "bone": "RightHand", "weapon": "lich_staff", "rot": [1.5707963267948966, 0, 0] }],

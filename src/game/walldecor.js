@@ -88,7 +88,7 @@ function mossPatch(size, seed) {
 function hangingMoss(w, h, seed) {
   const rnd = rand32(seed);
   const [c, ctx] = canvas(w, h);
-  const [hc, hctx] = canvas(w, h); // height (grey) for the normal map
+  const [, hctx] = canvas(w, h); // height (grey) for the normal map
   hctx.fillStyle = "#000"; hctx.fillRect(0, 0, w, h);
   // A dense mat along the top that the strands hang from.
   const mat = fbm(w, 64, 6, rnd, 3);

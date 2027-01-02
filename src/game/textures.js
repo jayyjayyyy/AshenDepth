@@ -5,12 +5,6 @@ import { share } from "./dispose.js";
 
 function canvas(size) { const c = document.createElement("canvas"); c.width = c.height = size; return [c, c.getContext("2d")]; }
 
-function noise(ctx, size, amount, alpha) {
-  const img = ctx.getImageData(0, 0, size, size), d = img.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * amount; d[i] += n; d[i + 1] += n; d[i + 2] += n; d[i + 3] = alpha ?? d[i + 3]; }
-  ctx.putImageData(img, 0, 0);
-}
-
 function finish(c, srgb = true) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;

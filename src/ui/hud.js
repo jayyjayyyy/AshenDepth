@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
-import { computeStats, xpToNext, legendarySkill } from "../game/progression.js";
-import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
+import { xpToNext, legendarySkill } from "../game/progression.js";
+import { CURSES, THEMES, KINDLINGS, activeKindle } from "../game/runmods.js";
 import { streakAlive, streakMult, STREAK_WINDOW } from "../game/streak.js";
 import { abilityIcon, potionIcon } from "./icons.js";
 import { paintDial, dialSize } from "./dials.js";
@@ -205,7 +205,8 @@ export class Hud {
       this.bar("#hud-streak-bar", (stk.expiresAt - game.time) / STREAK_WINDOW);
     }
     const C = CURSES[game.curse], k = activeKindle(ch);
-    const mods = `${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
+    const T = THEMES[game.theme];
+    const mods = `${T ? `<span class="theme" title="${T.desc}">${T.icon} ${T.name}</span>` : ""}${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
     const modsEl = this.el$("#hud-mods");
     this.put(modsEl, "html", mods, (h) => { modsEl.innerHTML = h; modsEl.classList.toggle("hidden", !h); });
     const vig = this.el$("#vignette");
@@ -328,7 +329,7 @@ export class Hud {
     const ox = pad + (cv.width - pad * 2 - m.w * s) / 2, oy = pad + (cv.height - pad * 2 - m.h * s) / 2;
     const boss = m.bossRoom;
     const bossSeen = boss && boss.seen;
-    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}|${lv.secretOpen}`;
+    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}`;
     if (this.mapSig !== sig) { this.mapSig = sig; this.drawMapLayer(lv, m, s, boss, bossSeen, cv); }
     cx.clearRect(0, 0, cv.width, cv.height);
     cx.drawImage(this.mapLayer, 0, 0);
@@ -347,7 +348,7 @@ export class Hud {
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
       if (m.tiles[i] !== 1) continue;
-      if (m.hidden?.[i] && !lv.secretOpen) continue; // secret room stays off the map until found
+      if (lv.isHidden(i)) continue; // secret places stay off the map until found
       const inBoss = boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
       const seen = lv.seen[i];
       if (lv.blocked.has(i)) cx.fillStyle = "#ff5a2a";

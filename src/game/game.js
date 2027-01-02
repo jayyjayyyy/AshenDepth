@@ -13,7 +13,7 @@ import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
-import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, legendarySkill, normalizeCharacter } from "./progression.js";
+import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, normalizeCharacter } from "./progression.js";
 import { newStreak, streakKill, resetStreak } from "./streak.js";
 import { SHRINES, SHRINE_ORDER, OFFERINGS, shrineDef } from "../data/shrines.js";
 import { ELITE_AFFIXES, ELITE_IDS, ELITE_STATS, eliteChance } from "../data/elites.js";
@@ -25,7 +25,7 @@ import { music } from "./music.js";
 import { ascensionMods, clearAscension, ASCENSION_GOAL } from "../data/ascension.js";
 import { recordKill, recordBest } from "../data/codex.js";
 import { saveGame, saveFloor, clearFloorSave, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
-import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
+import { trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { dress } from "./props.js";
 import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
@@ -42,7 +42,7 @@ import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX, clipFor } from "./sfx.js";
-import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
+import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily, RUSH, THEMES, rollTheme, RUN_RULES } from "./runmods.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -51,7 +51,7 @@ const BAG_SIZE = 30;
 // Summoned helpers: speed, damage (x player attack), look.
 // ranged: shoots from this distance. taunt: enemies this close attack it instead of you.
 // heal: heals you this share of max health every 3 seconds.
-const ALLIES = {
+export const ALLIES = {
   // Jester's Mirror Image card: stands still and pulls enemies onto itself.
   decoy: { speed: 0, dmg: 0, height: 1.85, color: 0xff6ad5, hpPct: 0.6, taunt: 9, model: "player_jester" },
   // Ranger wolves stay until they die (no timer) and follow you to the next floor.
@@ -59,6 +59,9 @@ const ALLIES = {
   // Archer's Sentry: a phantom archer that stands still and shoots.
   sentry: { speed: 0, dmg: 0.3, height: 1.85, color: 0xf2e3b5, hpPct: 0.45, ranged: 11, shootCd: 0.55, model: "player_archer" },
   ghoul: { speed: 6, dmg: 0.32, height: 1.6, color: 0x6ad8ff, hpPct: 0.25 },
+  // Necromancer. cap: most of this kind out at once; raising more replaces the old ones.
+  skeleton: { speed: 5.6, dmg: 0.42, height: 1.7, color: 0x5aff9a, hpPct: 0.35, tint: "risen", cap: 4 },
+  bonetitan: { speed: 4.6, dmg: 1.5, height: 3, r: 0.8, color: 0x5aff9a, hpPct: 1.8, taunt: 8, atkCd: 1.1, cleave: { n: 3, radius: 3 }, model: "skeleton", tint: "risen", cap: 1 },
   // From the Summon item trait (armor and accessories).
   bonehound: { speed: 7.5, dmg: 0.28, height: 1.1, color: 0xe8dcc0, hpPct: 0.4 },
   emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1, el: "fire" },
@@ -201,6 +204,7 @@ export class Game {
 
   restoreAfterContextLoss() {
     this.contextLost = false;
+    this.envMap = null; // its picture was lost with the context: applyQuality draws it again
     try {
       this.applyQuality();
       this.resize();
@@ -301,8 +305,9 @@ export class Game {
     if (this.player) this.player.hand = [];
     // Daily dungeon: everyone gets the same seed today. Otherwise a fresh random one.
     this.daily = char.daily || null;
-    if (this.daily && char.floor === 1 && !char.dailyCounted) { char.dailyCounted = true; this.track("dailyRuns"); }
-    this.runSeed = this.daily ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
+    if (this.daily && this.daily !== RUSH && char.floor === 1 && !char.dailyCounted) { char.dailyCounted = true; this.track("dailyRuns"); }
+    this.rush = this.daily === RUSH;
+    this.runSeed = this.daily && !this.rush ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
     this.shadyNext = false;
     this.lastFloor = undefined;
     this.newRun = true; // nothing (like wolves) carries over from a previous run
@@ -319,12 +324,13 @@ export class Game {
     this.floor = n;
     ensureModels(keysForFloor(n, this.char.classId, this.char.equipment)).catch(() => {});
     if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); this.sanctumFloors = sanctumFloors(this.runSeed); }
-    const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
+    const map = generateFloor(n, this.runSeed + n * 1013, this.rush ? {} : { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
+    this.theme = map.theme = this.rush ? null : rollTheme(this.runSeed, n, map.rest);
     this.map = map;
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
-    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false;
+    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false; this.relicDue = false;
     resetStreak(this.streak); // Ember Streak does not carry between floors
     this.shrine = null; this.trial = null; this.lore = null;
     music.setMood("calm");
@@ -333,7 +339,7 @@ export class Game {
     // Floor curse (none on floor 1 or rest floors) and the ash meter.
     this.curse = rollCurse(this.runSeed, n, map.rest);
     this.curseDef = CURSES[this.curse] || {};
-    this.ash = map.rest ? null : { t: 0, limit: ashLimit(map.rooms.length), warned: false, hunters: 0 };
+    this.ash = map.rest || this.rush ? null : { t: 0, limit: ashLimit(map.rooms.length), warned: false, hunters: 0 };
     this.restedHere = false;
     this.applyDark(!!this.curseDef.dark);
     // A kindling burns out when you reach the next bonfire.
@@ -365,29 +371,36 @@ export class Game {
       }
       this.ui.banner(`Floor ${n} · Rest Area`, slain ? "Rest at the bonfire to save. The merchant is gone." : "Rest at the bonfire to save. The trader buys and sells.");
     } else {
-      p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
+      // Boss Rush: you start in the boss's doorway.
+      const from = this.rush ? map.gates[map.gates.length >> 1] : { x: map.start.cx, y: map.start.cy };
+      p.pos.copy(this.level.tileCenter(from.x, from.y));
       this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
-      this.spawnFloorEnemies();
-      this.placeLostEmbers();
-      // Traps, hazards and a puzzle room or two (more, and nastier, the deeper you go).
-      this.hazards = new Hazards(this);
-      this.hazards.build(map, n, this.runSeed + n * 389 + 11);
-      // Secret vault (some floors): a sealed wall, three dials and three clue tablets.
-      if (map.secret) {
-        this.secret = new SecretVault(this, map);
-        this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
+      if (this.rush) this.prepareRushFloor();
+      else {
+        this.spawnFloorEnemies();
+        this.placeLostEmbers();
+        // Traps, hazards and a puzzle room or two (more, and nastier, the deeper you go).
+        this.hazards = new Hazards(this);
+        this.hazards.build(map, n, this.runSeed + n * 389 + 11);
+        // Secret vault (some floors): a sealed wall, three dials and three clue tablets.
+        if (map.secret) {
+          this.secret = new SecretVault(this, map);
+          this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
+        }
+        // Mythic Sanctum (one floor in every 10-20 past floor 5): two sealed chambers, a Mythic at the end.
+        if (map.sanctum) {
+          this.sanctum = new Sanctum(this, map);
+          this.later(4.5, () => this.ui.toast("Mythic power pulses somewhere on this floor. Find the sealed wall marked with four gems.", "#ff6a8e"));
+        }
+        this.setupShrine();
+        this.setupTrial();
+        this.placeLore();
       }
-      // Mythic Sanctum (one floor in every 10-20 past floor 5): two sealed chambers, a Mythic at the end.
-      if (map.sanctum) {
-        this.sanctum = new Sanctum(this, map);
-        this.later(4.5, () => this.ui.toast("Mythic power pulses somewhere on this floor. Find the sealed wall marked with four gems.", "#ff6a8e"));
-      }
-      this.setupShrine();
-      this.setupTrial();
-      this.placeLore();
       const deeper = n > 1 && (n - 1) % 5 === 0;
       const C = CURSES[this.curse];
-      this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
+      const T = THEMES[this.theme];
+      if (T) this.later(4.2, () => this.ui.banner(`${T.icon} ${T.name}`, T.desc));
+      this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, this.rush ? "Boss Rush: step inside when you're ready." : C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
       // Skipped the last bonfire? The Ashmonger is waiting somewhere on this floor.
       if (this.shadyNext) { this.shadyNext = false; this.placeShady(); }
     }
@@ -436,6 +449,22 @@ export class Game {
     this.level = null;
   }
 
+  // Asleep until the doors lock.
+  spawnFloorBoss() {
+    const b = this.map.bossRoom, i = (this.floor - 1 - Math.floor(this.floor / 5)) % BOSS_ORDER.length;
+    this.boss = this.spawnBossLike("boss", BOSS_ORDER[i], this.level.tileCenter(b.cx, b.cy));
+  }
+
+  // Boss Rush: only the boss, plus the level and a piece of the gear the skipped floor would have given you.
+  prepareRushFloor() {
+    const ch = this.char;
+    this.spawnFloorBoss();
+    let up = 0;
+    while (ch.level < this.floor) up += gainXp(ch, Math.max(1, xpToNext(ch.level) - ch.xp), this.floor);
+    if (up) this.later(2.6, () => this.levelUp(up));
+    this.dropItem(this.player.pos.clone(), null, makeLoot(Math.random, this.floor, "mini", undefined, ch.classId));
+  }
+
   spawnFloorEnemies() {
     const map = this.map, rng = this.rng, n = this.floor;
     const spotIn = (r, margin = 1) => this.level.tileCenter(randInt(rng, r.x + margin, r.x + r.w - 1 - margin), randInt(rng, r.y + margin, r.y + r.h - 1 - margin));
@@ -459,9 +488,7 @@ export class Game {
     const miniId = pick(rng, Object.keys(MINIBOSSES));
     this.spawnBossLike("mini", miniId, this.level.tileCenter(map.miniRoom.cx, map.miniRoom.cy));
     for (let i = 0; i < 2 + this.asc.extraGuards; i++) this.spawnMob(MINIBOSSES[miniId].base, spotIn(map.miniRoom));
-    // Floor boss, asleep until the doors lock.
-    const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
-    this.boss = this.spawnBossLike("boss", BOSS_ORDER[bossIdx], this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy));
+    this.spawnFloorBoss();
     // Golden enemy (drops gear or skill points): 50% chance somewhere on the floor.
     // It's announced and always shown on the map so it can be hunted down.
     if (rng() < 0.5 && normal.length) {
@@ -616,7 +643,11 @@ export class Game {
   }
 
   // Ascension rules for the current run.
-  get asc() { return ascensionMods(this.char?.ascension || 0); }
+  get asc() {
+    const out = ascensionMods(this.char?.ascension || 0);
+    for (const id of this.char?.rules || []) for (const [k, v] of Object.entries(RUN_RULES[id]?.foes || {})) out[k] *= v;
+    return out;
+  }
 
   update(dt) {
     this.time += dt;
@@ -634,6 +665,7 @@ export class Game {
       p.buffs = p.buffs.filter((b) => (b.t -= dt) > 0);
       p.invuln = Math.max(0, p.invuln - dt);
       p.slowT = Math.max(0, (p.slowT || 0) - dt);
+      p.frozenT = Math.max(0, (p.frozenT || 0) - dt);
       p.potionCd = Math.max(0, (p.potionCd || 0) - dt);
       p.hurtT += dt;
       p.foolsLuck = Math.max(0, p.foolsLuck - dt);
@@ -660,7 +692,7 @@ export class Game {
         if (d.t <= 0) { p.dash = null; p.avatar.motion.land(0.7); } // knees soak up the end of a dash
         moving = true;
       } else {
-        const len = Math.hypot(this.input.x, this.input.z);
+        const len = p.frozenT > 0 ? 0 : Math.hypot(this.input.x, this.input.z);
         if (len > 0.12) {
           const k = Math.min(1, (len - 0.12) / 0.6 + 0.35); // full speed at ~70% tilt
           const dx = this.input.x / len, dz = this.input.z / len;
@@ -804,12 +836,14 @@ export class Game {
     // Lock the target floor at the first tap and ignore taps until it has loaded.
     // (Ported from rom PR #34, where this fix landed in the wrong repo.)
     if (this.descending) return;
+    if (this.relicDue) { this.offerRelic(); return; } // quicker than the boss's relic: pick it first
     this.descending = true;
     // Walked past the bonfire without resting: the Ashmonger notices.
     if (this.map.rest && !this.restedHere) this.shadyNext = true;
     const next = this.floor + 1;
     this.ui.fade(() => {
-      try { this.enterFloor(next); } finally { this.descending = false; }
+      this.descending = false;
+      if (this.char && !this.player.dead) this.enterFloor(next); // you can still die, or quit, while it fades
     });
   }
 
@@ -868,6 +902,8 @@ export class Game {
   // steps around them visible even in the dark, with everything beyond fading to black.
   applyDark(on) {
     this.dark = on;
+    const air = THEMES[this.theme]?.fog ?? 0x0b0e16;
+    this.scene.fog.color.setHex(air); this.scene.background.setHex(air);
     const d = this.camOffset.length();
     this.scene.fog.near = on ? d - 2 : d + 1;
     this.scene.fog.far = on ? d + 8 : d + 21;
@@ -1046,7 +1082,8 @@ export class Game {
 
   // After a floor boss: choose 1 of 3 relics. With every relic owned, take embers instead.
   offerRelic() {
-    if (!this.player || this.player.dead) return;
+    if (!this.relicDue || !this.player || this.player.dead) return;
+    this.relicDue = false;
     const choices = relicChoices(this.char.relics);
     if (!choices.length) { const a = Math.round(60 * scaleFor(this.floor).gold); this.char.embers += a; this.ui.banner("Every relic found", `+${a} ✹ instead`); return; }
     this.ui.openRelicPick?.(this, choices);
@@ -1353,7 +1390,7 @@ export class Game {
 
   useAbility(id, basic = false) {
     const p = this.player, ch = this.char;
-    if (!p || p.dead) return false;
+    if (!p || p.dead || p.frozenT > 0) return false;
     const a = ABILITIES[id];
     if ((p.cds[id] || 0) > 0 || p.dash) return false;
     const cost = this.mpCost(a);
@@ -1582,7 +1619,8 @@ export class Game {
         }
         case "summon":
           if (e.kind === "wolf") { this.summonWolves(e.count); break; }
-          for (let i = 0; i < e.count; i++) this.spawnAlly(e.kind, e.duration);
+          if (ALLIES[e.kind].cap) for (const a of this.allies) if (a.kind === e.kind && !a.slot) a.life = 0;
+          for (let i = 0; i < e.count; i++) this.spawnAlly(e.kind, e.duration, dmgMul);
           break;
         case "trap": {
           const pos = p.pos.clone().add(V(dir.x * 1.6, dir.z * 1.6));
@@ -1616,7 +1654,8 @@ export class Game {
   spawnAlly(kind, duration, power = 1) {
     const p = this.player;
     const cfg = ALLIES[kind] || ALLIES.wolf;
-    const av = new Avatar(cfg.model || kind, cfg.height);
+    if (this.hasRelic("grave_bell")) power *= 1.25;
+    const av = new Avatar(cfg.model || kind, cfg.height, { tint: cfg.tint });
     const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
     if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
@@ -1906,6 +1945,7 @@ export class Game {
     if (run && own) { run.dmgDealt += Math.min(dmg, Math.max(0, e.hp)); run.biggestHit = Math.max(run.biggestHit, Math.round(dmg)); }
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
     if (own && crit && this.hasRelic("vampire_tooth") && !this.player.dead) this.char.hp = Math.min(st.hp, this.char.hp + st.hp * 0.02 * this.asc.healMul);
+    if (own && crit && this.hasRelic("frost_fang")) e.slow = Math.max(e.slow || 0, 1.5);
     if (own && crit && this.char.equipment.weapon?.sig === "hoarder") { this.char.gold += 2; }
     if (own && this.char.equipment.weapon?.sig === "tyrant" && Math.random() < 0.25) { e.poison = Math.max(e.poison, 3); e.poisonDps = Math.max(e.poisonDps, st.atk * 0.3); }
     if (e.shield > 0) {
@@ -2076,7 +2116,7 @@ export class Game {
     const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (this.curseDef.playerTaken || 1) * (50 / (50 + st.def)) * st.mods.dmgTaken * this.asc.dmgTaken);
     if (this.char.run) this.char.run.dmgTaken += Math.min(dmg, Math.max(0, this.char.hp));
     this.char.hp -= dmg;
-    if (src?.name) this.lastHitBy = src.name;
+    this.lastHitBy = src?.name; // none for traps: an older attacker must not get the blame
     // Ashen Knight set: send part of the hit back.
     if (st.mods.reflect && src && !src.dying && this.enemies.includes(src)) {
       const back = dmg * st.mods.reflect;
@@ -2184,13 +2224,14 @@ export class Game {
     if (e.golden) this.track("goldenKills");
     if (e.affix) {
       this.track("elites");
-      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a });
+      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a, src: e });
     }
     if (e.shrineDrop) this.dropItem(e.pos, "epic");
     if (this.hasRelic("bone_charm") && Math.random() < 0.12 && !this.player.dead) {
       const st = this.stats, a = st.hp * 0.05 * this.asc.healMul;
       ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(this.player.pos, `+${Math.round(a)}`, "heal");
     }
+    if (this.hasRelic("soul_lantern")) ch.mp = Math.min(this.stats.mp, ch.mp + this.stats.mp * 0.04);
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
     // Gravecaller weapon: some kills rise again on your side.
     if (ch.equipment.weapon?.sig === "lichlord" && e.kind !== "boss" && Math.random() < 0.2 && !this.player.dead) {
@@ -2229,7 +2270,7 @@ export class Game {
     this.later(0.7, () => {
       if (!this.level) return;
       this.fx.ring(pos, R, 0xff6a1a, 0.35); this.fx.sparks(pos, 0xff8a2a, 12, 8);
-      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg);
+      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg, e);
       this.hurtAlliesNear(pos, R, dmg);
     });
   }
@@ -2305,6 +2346,7 @@ export class Game {
     if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
     if (!this.bossHitTaken) this.track("flawlessBoss");
     music.setMood("calm");
+    this.relicDue = true;
     this.later(1.6, () => this.offerRelic());
     this.ui.setBoss(null);
     this.level.openGates();
@@ -2780,7 +2822,7 @@ export class Game {
           bossSound(e.frost ? "frost_nova" : "nova", e);
           if (dist2(e.pos, p.pos) < 7.5) {
             this.hurtPlayer(e.atk * 1.4, e);
-            if (e.frost && !p.dead) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
+            if (e.frost && !p.dead && p.hurtT === 0) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
           }
           this.hurtAlliesNear(e.pos, 7.5, e.atk * 1.4);
           e.state = "chase"; e.actionCd = pace;
@@ -2795,8 +2837,9 @@ export class Game {
           const end = V(e.pos.x + e.cdir.x * 12, e.pos.z + e.cdir.z * 12);
           this.fx.beam(e.pos, end, 0xb0a090);
           bossSound("chain", e);
-          if (this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r)) {
-            this.hurtPlayer(e.atk * 0.8, e);
+          const caught = this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r);
+          if (caught) this.hurtPlayer(e.atk * 0.8, e);
+          if (caught && p.hurtT === 0) { // a roll, parry or dodge slips the hook
             const tx = e.pos.x + e.cdir.x * (e.r + 1.4), tz = e.pos.z + e.cdir.z * (e.r + 1.4);
             for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
             this.fx.beam(e.pos, p.pos, 0xd8c8b0);
@@ -2839,7 +2882,7 @@ export class Game {
             for (const al of this.allies) if (this.onLine(al.pos, e.pos, dir, 13, 0.8 + al.r)) this.hurtAlly(al, e.atk * 1.3);
           }
           bossSound("ice_crack", e);
-          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); p.slowT = 1.5; }
+          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); if (p.hurtT === 0) p.slowT = 1.5; }
           this.shake = 0.2;
           e.state = "chase"; e.actionCd = pace;
         }
@@ -2895,7 +2938,7 @@ export class Game {
             if (e.dying) return;
             bossSound("volley", e);
             const n = e.enraged ? 10 : 8, base = aim();
-            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * (e.def.orbDamage ?? 0.8), size: 0.55, color: 0xb070ff, el: "arcane" }); }
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * (e.def.orbDamage ?? 0.8), size: 0.55, color: 0xb070ff, el: "arcane", src: e }); }
           });
         } else {
           e.avatar.attack("skill", 0.2, "volley");
@@ -2936,7 +2979,7 @@ export class Game {
         // Fewer puddles, but each one lands on where you are when it's thrown. Keep moving.
         const n = e.enraged ? 3 : 2;
         for (let i = 0; i < n; i++) {
-          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble" }); });
+          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble", src: e }); });
         }
         e.avatar.attack("skill", 0.3, "poison_pools"); bossSound("spit", e);
         e.state = "chase"; e.actionCd = pace + 0.6;
@@ -2962,7 +3005,7 @@ export class Game {
         // Roll out of the circle just before it lands.
         const n = e.enraged ? 4 : 3;
         for (let i = 0; i < n; i++) {
-          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion" }); });
+          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion", src: e }); });
         }
         e.avatar.attack("skill", 0.4, "meteor_rain"); bossSound("meteor_call", e);
         e.state = "chase"; e.actionCd = pace + 0.8;

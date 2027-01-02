@@ -89,11 +89,21 @@ export function bindCreatureMotion(body, key) {
     const basis = q.invert().multiply(bodyQ).normalize();
     bones.push({ bone: b, ...part, basis, inverse: basis.clone().invert() });
   });
-  return bones.length ? { kind, bones } : null;
+  return bones.length ? { key, kind, bones } : null;
 }
 
 const delta = new THREE.Quaternion(), local = new THREE.Quaternion(), angles = new THREE.Euler();
-export function applyCreatureMotion(rig, swing) {
+// The Ember Dragon's clips barely move its wings: a slow lift, then a quick downbeat. Its left wing mirrors the right.
+function flap(rig, time) {
+  const t = (time * 1.1) % 1, z = (t < 0.62 ? ease(t / 0.62) : 1 - ease((t - 0.62) / 0.38)) * 0.95 - 0.4;
+  for (const p of rig.bones) if (p.role === "wing") {
+    delta.setFromEuler(angles.set(0, 0, -z * p.side));
+    p.bone.quaternion.multiply(local.copy(p.basis).multiply(delta).multiply(p.inverse));
+  }
+}
+
+export function applyCreatureMotion(rig, swing, time = 0) {
+  if (rig?.key === "dragon") flap(rig, time);
   if (!rig || !swing) return;
   const { wind, hit } = creatureAttackPhase(swing.t, swing.strikeIn, swing.end);
   const scale = swing.big ? 1.18 : 1;

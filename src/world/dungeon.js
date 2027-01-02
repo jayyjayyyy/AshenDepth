@@ -293,7 +293,7 @@ function planAnnex(rng, map, host, isHostTile, nx, ny, dx, dy, wr, hr) {
 }
 
 function placeSanctum(rng, map, cells, chosen, key) {
-  const { w: size, tiles, roomOf, rooms } = map;
+  const { tiles, roomOf, rooms } = map;
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const hosts = shuffle(rng, rooms.filter((r) => r.kind === "normal"));
   for (const host of hosts) {

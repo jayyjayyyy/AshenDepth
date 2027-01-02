@@ -10,6 +10,7 @@ import { SUMMONS } from "../data/items.js";
 import { Motion, Ragdoll, readModel, fallbackTiming } from "./motion.js";
 import { rigCloth, ClothSim } from "./cloth.js";
 import { rimLight } from "./look.js";
+import { closeHands, palmSide, KNUCKLE, CURL_R } from "./grip.js";
 import { WeaponGuard, measureBody } from "./weaponguard.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
@@ -59,6 +60,7 @@ function loadOne(kind, key, file) {
   const id = `${kind}:${key}`;
   if (pending[id]) return pending[id];
   pending[id] = loadGlb(loader, `models/${file}`).then((g) => {
+    if (kind === "model" && heldByKey[key]) closeHands(g.scene, heldByKey[key]);
     if (kind === "model") rigCloth(g, key); // finds its cape, robe or loincloth, before anything clones it
     cache[key] = g; return g;
   }).catch((e) => {
@@ -117,6 +119,7 @@ export function keysForFloor(floor, classId, equipment = {}) {
   for (const item of Object.values(equipment)) if (SUMMONS[item?.summon]) keys.add(item.summon);
   if (classId === "ranger") keys.add("wolf");
   if (classId === "deathknight") keys.add("ghoul");
+  if (classId === "necromancer") keys.add("skeleton");
   if (classId === "jester") keys.add("player_jester");
   if (classId === "archer") keys.add("player_archer");
   return [...keys];
@@ -636,6 +639,7 @@ BUILDERS.boss_hierophant = () => {
   crown(b.head, [0, 0.34, 0.02], 0.15, 0xffb84a);
   return b;
 };
+BUILDERS.player_necromancer = () => BUILDERS.lich(0x1c3a2a, 0x5aff9a);
 BUILDERS.boss_tyrant = () => {
   const b = BUILDERS.spider(0x4a2a1a, 0xff6a2a, 0xff8a2a);
   crown(b.body, [0, 0.66, 0.33], 0.14, 0xffb84a);
@@ -744,7 +748,7 @@ BUILDERS.archer = () => {
 // Zombie: grey-green rotting skin, torn clothes, ribs showing through, jaw hanging open,
 // one glowing eye, arms reaching out in front as it shambles.
 BUILDERS.zombie = () => {
-  const hide = skin(0x7d9488), dark = mat(0x3a4638, { roughness: 0.9, _id: "rot" });
+  const hide = skin(0x7d9488);
   const shirt = fabric(0x4a4640), blood = mat(0x5a1410, { roughness: 0.4, _id: "blood" }), boneM = bone(0xd8d0b8);
   const h = humanoid({ skin: hide, shirt, pants: cloth(0x3a3644), sleeves: shirt, forearms: hide, gloves: hide, boots: leather(0x2a2018), hunch: 0.48, headR: 0.15, limb: 0.82, noFace: true });
   h.head.rotation.z = 0.38; h.head.position.z += 0.04;
@@ -1071,6 +1075,7 @@ export function applyMetalEnv(m) {
 
 const TINTS = {
   ash: { color: 0x4a423c, glow: 0xff7a2a, emissive: 0x5a1a04, ei: 0.45 },
+  risen: { keep: true, color: 0xa8f0c4, glow: 0x5aff9a, emissive: 0x0c5a2c, ei: 0.1 }, // keep: tint the texture instead of replacing it
   shady: { color: 0x5a4a6a, glow: 0xc08aff, emissive: 0x2a0a3a, ei: 0.4 },
 };
 
@@ -1223,7 +1228,7 @@ function prepareClips(gltf, model) {
   const attack = exact("attack")
     || rest.find((c) => /^attack/i.test(c.name) && !isAlt(c) && !isOld(c))
     || find(rest.filter((c) => !isAlt(c) && !isOld(c)), "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot", "stab", "chop", "bite", "pounce", "breath", "flare", "nibble", "lunge", "volley");
-  const run = find(all, "run", "walk");
+  const run = find(all, "run") || find(all, "walk");
   // Legs = the hips and everything under the thighs.
   const legs = new Set();
   let hips = null, root = null;
@@ -1322,7 +1327,7 @@ export class Avatar {
       const m = source.clone();
       copies.set(source, m);
       // Preserve surface relief on recoloured models.
-      if (golden || tint) m.map = null;
+      if (golden || (tint && !TINTS[tint]?.keep)) m.map = null;
       if (golden && m.color) {
         const glowy = m.emissiveIntensity > 1;
         m.color.set(glowy ? 0xffffff : 0xffc83a);
@@ -1446,8 +1451,7 @@ export class Avatar {
       const k = model.scale.x / (s.x || 1);
       w.scale.setScalar(k);
       if (item.rot) w.rotation.set(item.rot[0], item.rot[1], item.rot[2]);
-      const palm = item.palm ?? 0.08;
-      if (item.pos) w.position.fromArray(item.pos).multiplyScalar(k); else w.position.set(0, palm * k, 0);
+      if (item.pos) w.position.fromArray(item.pos).multiplyScalar(k); else w.position.set(palmSide(item.bone) * CURL_R * k, KNUCKLE * k, 0);
       w.name = "held-weapon";
       // Shields stay on the arm. Blades, bows and staves leave a trail from the tip (+Y).
       w.userData.trail = !/shield/i.test(item.weapon);

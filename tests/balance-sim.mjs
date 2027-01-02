@@ -15,7 +15,7 @@ import { computeStats, abilityPower } from "../src/game/progression.js";
 const CRIT_MUL = 1.75;
 const ALLY_RATE = 0.32 / 0.7;          // summon damage per second, × attack
 // How much of the incoming damage each class actually takes because of the range it fights at.
-const RANGE_TAKEN = { mage: 0.72, archer: 0.72, jester: 0.82, samurai: 1, knight: 1, deathknight: 1, ranger: 1 };
+const RANGE_TAKEN = { mage: 0.72, necromancer: 0.72, archer: 0.72, jester: 0.82, samurai: 1, knight: 1, deathknight: 1, ranger: 1 };
 // Rough value of each class's built-in passive.
 const PASSIVE = {
   archer: { single: 1.12, pack: 1.0 },          // steady aim + boss weak points
