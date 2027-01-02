@@ -11,7 +11,8 @@ public static class Photo {
   public static void Take() { Setup.Prepare(); SessionState.SetBool("photo", true); Resume(); EditorApplication.EnterPlaymode(); }
 
   // Entering play mode only reloads the code, and runs this again, if the project asks for it. Unity 6.7 doesn't by default.
-  [InitializeOnLoadMethod] static void Resume() { if (!SessionState.GetBool("photo", false)) return; ShaderUtil.allowAsyncCompilation = false; EditorApplication.update -= Step; EditorApplication.update += Step; }
+  [InitializeOnLoadMethod] static void Resume() { if (!SessionState.GetBool("photo", false)) return; ShaderUtil.allowAsyncCompilation = false; EditorApplication.update -= Safely; EditorApplication.update += Safely; }
+  static void Safely() { try { Step(); } catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); } }
 
   // hero: who to start a game with, or null to stay on the title screen. then: what to set up once the floor is there.
   static readonly (string name, string hero, Action<Boot> then)[] Shots = {
