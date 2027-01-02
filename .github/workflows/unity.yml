@@ -86,7 +86,7 @@ jobs:
           ASHEN_KEY_ALIAS: ${{ secrets.ASHEN_KEY_ALIAS }}
           ASHEN_KEY_PASSWORD: ${{ secrets.ASHEN_KEY_PASSWORD }}
         run: |
-          docker run --rm -v "$PWD:/repo" -w /repo/unity -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_NUMBER -e KEYSTORE_B64 -e ASHEN_KEYSTORE_PASSWORD -e ASHEN_KEY_ALIAS -e ASHEN_KEY_PASSWORD "$IMAGE" bash -c '
+          docker run --rm --shm-size=2g -v "$PWD:/repo" -w /repo/unity -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_NUMBER -e KEYSTORE_B64 -e ASHEN_KEYSTORE_PASSWORD -e ASHEN_KEY_ALIAS -e ASHEN_KEY_PASSWORD "$IMAGE" bash -c '
             set -e
             if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > /tmp/ashen.jks; export ASHEN_KEYSTORE_FILE=/tmp/ashen.jks; fi
             client=$(find /opt/unity -name Unity.Licensing.Client -type f | head -1)
