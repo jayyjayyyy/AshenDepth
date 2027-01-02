@@ -16,7 +16,7 @@ public static class Photo {
 
   // hero: who to start a game with, or null to stay on the title screen. then: what to set up once the floor is there.
   static readonly (string name, string hero, Action<Boot> then)[] Shots = {
-    ("title", null, null), ("necromancer", "necromancer", b => { Fight(b); b.game.hero.mp = 999; b.game.Use("raise_skeletons"); }), ("knight", "knight", Fight), ("boss", "mage", b => b.game.p.pos = Level.Center(b.game.map.boss) + new V(0, 5)), ("camp", "samurai", b => { b.game.Enter(5); b.game.p.pos = b.game.fire.pos + new V(1.5, 2); }), ("skills", "samurai", b => b.menus.Pause("Skills")),
+    ("title", null, null), ("necromancer", "necromancer", b => { Fight(b); b.game.hero.mp = 999; b.game.Use("raise_skeletons"); }), ("knight", "knight", Fight), ("boss", "mage", b => b.game.p.pos = Level.Center(b.game.map.boss) + new V(0, 5)), ("camp", "samurai", b => { b.game.Enter(5); b.game.p.pos = b.game.fire.pos + new V(1.5, 2); }), ("skills", "samurai", b => { var h = b.game.hero; h.skillPoints = 17; foreach (var id in "0-1 0-1 0-1 0-2 0-3 1-1 1-2 1-2 1-3 1-4 1-5 1-6 3-1 5-1".Split(' ')) Rules.Learn(h, id); b.menus.Pause("Skills"); }), ("tree", "mage", b => b.menus.Pause("Skills")),
     ("gear", "archer", b => { var luck = new Rng(4); foreach (var slot in Rules.Slots) foreach (var rarity in new[] { "rare", "epic", "legendary" }) b.game.hero.bag.Add(Rules.MakeItem(luck, slot, rarity, 6, "archer")); Rules.Equip(b.game.hero, b.game.hero.bag[2]); b.menus.Pause("Gear"); }) };
   static void Fight(Boot b) { var g = b.game; int i = 0; foreach (var e in g.foes.GroupBy(e => e.model).Select(k => k.First()).Take(4)) e.pos = g.p.pos + new V(i++ * 1.6 - 2.4, -2.4); }
 

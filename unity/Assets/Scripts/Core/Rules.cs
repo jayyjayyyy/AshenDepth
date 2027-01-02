@@ -133,7 +133,7 @@ public static class Rules {
   public static string WhyNot(Hero h, ClassDefTree n) {
     if (Rank(h, n.id) >= n.maxRank) return "Maxed";
     if (n.legendary && !h.Class.tree.Any(x => x.tier == 5 && Rank(h, x.id) > 0)) return "Learn any Mastery first";
-    if (!n.legendary && n.tier > 1 && Rank(h, $"{n.branch}-{n.tier - 1}") == 0) return "Learn the one above first";
+    if (!n.legendary && n.tier > 1 && Rank(h, $"{n.branch}-{n.tier - 1}") == 0) return "Learn the one before it first";
     return h.skillPoints < Math.Max(1, n.cost) ? "No skill points" : null;
   }
   public static bool Learn(Hero h, string nodeId) {

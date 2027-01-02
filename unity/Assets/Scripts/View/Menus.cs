@@ -81,22 +81,27 @@ public class Menus : VisualElement {
     }
     Text(p, "Abilities", "sub"); var all = Box(p, "wrap"); Card(all, null, c.passive.name, c.passive.desc, null); foreach (var id in c.abilities.Prepend(c.basic)) Skill(all, id, null);
   }
-  Button Skill(VisualElement to, string id, Action act, bool sel = false) { var a = Data.Abilities[id]; return Card(to, "icons/" + id, a.name + (a.mp > 0 ? $"\u00a0·\u00a0{a.mp}\u00a0MP" : ""), a.desc, act, sel: sel); }
+  Button Skill(VisualElement to, string id, Action act) { var a = Data.Abilities[id]; return Card(to, "icons/" + id, a.name + (a.mp > 0 ? $"\u00a0·\u00a0{a.mp}\u00a0MP" : ""), a.desc, act); }
 
   // ---------- pause ----------
   public void Pause(string to = null) {
     if (G == null || G.p.dead) return; tab = to ?? tab; var names = new[] { H.skillPoints > 0 ? $"Skills ({H.skillPoints})" : "Skills", "Gear", "Hero", "Codex", "Settings" };
     if (tab == "Codex") { Codex(() => { tab = "Skills"; Pause(); }); return; } if (tab == "Settings") { Settings(() => { tab = "Skills"; Pause(); }); return; }
-    var p = Panel("pause " + tab, "", Close, "", head => Tabs(head, names, tab, n => Pause(n.Split(' ')[0]))); if (tab == "Skills") Skills(p); else if (tab == "Gear") Gear(p); else About(p);
+    var p = Panel("pause " + tab, "", Close, tab == "Skills" ? "whole" : "", head => Tabs(head, names, tab, n => Pause(n.Split(' ')[0]))); if (tab == "Skills") Skills(p); else if (tab == "Gear") Gear(p); else About(p);
   }
-  int slot;
+  int slot; string chosen; // the place a new ability goes in, and what the tree has selected
   void Skills(VisualElement p) {
-    Text(p, $"Your three abilities. Tap a place, then what goes in it.", "dim"); var mine = Box(p, "wrap"); for (int i = 0; i < 3; i++) { int k = i; Skill(mine, H.slots[i], () => { slot = k; Pause(); }, slot == i); }
-    var rest = Rules.Available(H).Where(a => !H.slots.Contains(a)).ToList(); if (rest.Count > 0) { Text(p, "Put in the chosen place", "sub"); var r = Box(p, "wrap"); foreach (var id in rest) Skill(r, id, () => { Rules.EquipAbility(H, slot, id); Pause(); }); }
-    foreach (var path in H.Class.tree.GroupBy(n => n.legendary ? -1 : n.branch).OrderBy(g => g.Key < 0 ? 99 : g.Key)) {
-      Text(p, path.Key < 0 ? "Legendary" : H.Class.branches[(int)path.Key].name, "sub"); var row = Box(p, "wrap");
-      foreach (var n in path) { int rank = H.ranks.TryGetValue(n.id, out int v) ? v : 0; var why = Rules.WhyNot(H, n); Card(row, n.unlock != null ? "icons/" + n.unlock : null, $"{n.name}\u00a0·\u00a0{rank}/{n.maxRank}", n.desc + (why == null ? $"\nTap to learn{(n.cost > 1 ? $" ({n.cost} points)" : "")}" : why is "Maxed" or "No skill points" ? "" : $"\n{why}"), () => { if (Rules.Learn(H, n.id)) G.Sound("level_up"); Pause(); }, why == null || rank > 0, rank > 0); }
-    }
+    var tree = H.Class.tree; var ready = Rules.Available(H); if (chosen != "" && !tree.Any(x => x.id == chosen) && !ready.Contains(chosen)) chosen = tree.FirstOrDefault(x => Rules.WhyNot(H, x) == null)?.id ?? "";
+    var row = Box(p, "skills"); row.Add(new SkillTree(H, chosen, id => { chosen = id; Pause(); })); var side = Box(row, "side"); var n = tree.FirstOrDefault(x => x.id == chosen); string ability = n != null ? n.unlock : ready.Contains(chosen) ? chosen : null;
+    void About(string name, string under, string desc, Color? tone = null) { var t = Text(side, name, "name big"); if (tone is { } c) t.style.color = c; Text(side, under, "dim"); Text(side, desc); }
+    if (n != null) {
+      int rank = H.ranks.TryGetValue(n.id, out int v) ? v : 0; var why = Rules.WhyNot(H, n); About(n.name, $"{(n.legendary ? "Legendary" : H.Class.branches[(int)n.branch].name)}\u00a0·\u00a0{rank}/{n.maxRank}", n.desc, SkillTree.Tint(n));
+      if (why == null) Btn(side, n.cost > 1 ? $"Learn ({n.cost} points)" : "Learn (1 point)", () => { if (Rules.Learn(H, n.id)) G.Sound("level_up"); Pause(); }, "main"); else Text(side, why == "Maxed" ? "Learned" : why, why == "Maxed" ? "good" : "dim");
+    } else if (ability != null) { var a = Data.Abilities[ability]; About(a.name, $"Ability\u00a0·\u00a0{a.mp}\u00a0MP", a.desc); } else About(H.Class.name, H.Class.passive.name, H.Class.passive.desc);
+    bool spare = ability != null && ready.Contains(ability) && !H.slots.Contains(ability); if (spare) Btn(side, $"Use in place of {Data.Abilities[H.slots[slot]].name}", () => { Rules.EquipAbility(H, slot, ability); Pause(); }, "main");
+    void Icons(string title, IEnumerable<string> ids, Func<string, bool> on, Action<string> act) { Text(side, title, "dim"); var r = Box(side, "wrap"); foreach (var id in ids) { var b = With(new Button(() => { act(id); Pause(); }), "portrait mini" + (on(id) ? " on" : "")); Hud.Pic(b, "icons/" + id); r.Add(b); } }
+    Box(side, "grow"); Icons(spare ? "Your abilities. Tap the one to replace." : "Your abilities", H.slots, id => spare ? id == H.slots[slot] : id == ability, id => { slot = H.slots.IndexOf(id); if (!spare) chosen = id; });
+    var rest = ready.Where(a => !H.slots.Contains(a)).ToList(); if (rest.Count > 0) Icons("Not in use", rest, id => id == ability, id => chosen = id);
   }
   string About(Item it) {
     var lines = new List<string> { Rules.StatText(it.stats) }; if (it.type != null) lines.Add(Data.GearTypes[it.type]); if (it.summon != null) lines.Add("Summons: " + Data.Summons[it.summon].name); if (it.sig != null) lines.Add($"{Data.SoulWeapons[it.sig].sig}: {Data.SoulWeapons[it.sig].desc}");
