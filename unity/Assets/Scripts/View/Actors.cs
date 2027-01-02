@@ -77,7 +77,7 @@ public class Actor {
     if (how == "attack" || !moves.ContainsKey(how)) name = spell && moves.ContainsKey("skill") ? "skill" : (spell ? how.Length % 2 == 0 : Random.value < 0.5f) && moves.ContainsKey("attack_alt") ? "attack_alt" : "attack"; // the same ability always gets the same one
     if (!moves.TryGetValue(name, out var m)) return;
     attack = name; attackT = 0; attackHit = hitIn; attackSpeed = Mathf.Clamp(m.strike / hitIn, 0.5f, 2.2f); attackAt = Mathf.Max(0, m.strike - hitIn * attackSpeed); attackWait = Mathf.Max(0, hitIn - (m.strike - attackAt) / attackSpeed);
-    attackEnd = hitIn + Mathf.Max(0.15f, Mathf.Min(0.45f, (m.length - m.strike) / attackSpeed));
+    attackEnd = hitIn + Mathf.Max(0.15f, Mathf.Min(spell ? 0.8f : 0.45f, (m.length - m.strike) / attackSpeed));
   }
   void Pose(bool down, bool moving, float dt) {
     if (!graph.IsValid()) return; motion.Restore();

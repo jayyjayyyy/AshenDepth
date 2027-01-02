@@ -3,7 +3,7 @@ using System.Linq;
 using UnityEngine;
 
 // Short-lived shapes: rings, blows, warnings on the floor, beams, sparks, and things in flight.
-public class Fx {
+public partial class Fx {
   class Shape { public GameObject go; public MeshRenderer skin; public Color color; public float t, life, from, to; public bool warn; public Transform fill; }
   static Material glow, cover, ghost, shade; static Texture2D soft;
   public static Material Glow => glow ? glow : glow = Make(1, null);
@@ -13,7 +13,7 @@ public class Fx {
   static Texture2D Soft { get { if (soft) return soft; soft = new Texture2D(64, 64); for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { float k = Mathf.Clamp01(1 - new Vector2(x - 31.5f, y - 31.5f).magnitude / 32); soft.SetPixel(x, y, new Color(1, 1, 1, k * k)); } soft.Apply(); return soft; } }
 
   readonly Transform root = new GameObject("Effects").transform; readonly List<Shape> shapes = new(); readonly Dictionary<object, GameObject> held = new();
-  readonly Dictionary<(float, float), Mesh> meshes = new(); readonly MaterialPropertyBlock block = new(); readonly ParticleSystem sparks, fire, ash; static readonly int ColorId = Shader.PropertyToID("_Color");
+  readonly Dictionary<(float, float), Mesh> meshes = new(); readonly MaterialPropertyBlock block = new(); readonly ParticleSystem sparks, fire, ash, mist; static readonly int ColorId = Shader.PropertyToID("_Color");
   public float shake;
 
   public Fx() {
@@ -21,7 +21,7 @@ public class Fx {
     var main = sparks.main; main.loop = true; main.maxParticles = 600; main.gravityModifier = 0.9f; main.simulationSpace = ParticleSystemSimulationSpace.World;
     var emission = sparks.emission; emission.enabled = false; var fade = sparks.sizeOverLifetime; fade.enabled = true; fade.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, 0));
     sparks.GetComponent<ParticleSystemRenderer>().sharedMaterial = Make(1, Soft); sparks.Play();
-    fire = Cloud("Fire", 500, sparks, new(0, 1), new(0.25f, 0.8f), new(1, 0)); var hotter = Make(1, Soft); hotter.color = new Color(3, 1.1f, 0.8f); fire.GetComponent<ParticleSystemRenderer>().sharedMaterial = hotter; /* bright enough to bloom, or the lamp beside it washes it out */ ash = Cloud("Ash", 160, sparks, new(0, 0), new(0.3f, 1), new(1, 0));
+    fire = Cloud("Fire", 500, sparks, new(0, 1), new(0.25f, 0.8f), new(1, 0)); var hotter = Make(1, Soft); hotter.color = new Color(3, 1.1f, 0.8f); fire.GetComponent<ParticleSystemRenderer>().sharedMaterial = hotter; /* bright enough to bloom, or the lamp beside it washes it out */ ash = Cloud("Ash", 160, sparks, new(0, 0), new(0.3f, 1), new(1, 0)); mist = Cloud("Mist", 400, sparks, new(0, 0.7f), new(0.2f, 1), new(1, 0));
   }
   // Soft glowing specks that grow and fade: curve points over their life.
   ParticleSystem Cloud(string name, int most, ParticleSystem like, Keyframe a, Keyframe b, Keyframe c) {
@@ -51,6 +51,12 @@ public class Fx {
   }
   static Mesh bar; static Mesh Bar { get { if (bar) return bar; bar = new Mesh { vertices = new Vector3[] { new(-.5f, 0, 0), new(.5f, 0, 0), new(-.5f, 0, 1), new(.5f, 0, 1) }, colors = Enumerable.Repeat(Color.white, 4).ToArray(), uv = new Vector2[4], triangles = new[] { 0, 2, 1, 1, 2, 3 } }; return bar; } }
   static Mesh ball; static Mesh Ball { get { if (ball) return ball; var g = GameObject.CreatePrimitive(PrimitiveType.Sphere); ball = Object.Instantiate(g.GetComponent<MeshFilter>().sharedMesh); ball.colors = Enumerable.Repeat(Color.white, ball.vertexCount).ToArray(); Object.Destroy(g); return ball; } }
+
+  static Material Stone => Resources.Load<Material>("Stone/rock");
+  static Mesh rock; static Mesh Rock { get { // a ball with its corners knocked in, flat shaded
+    if (rock) return rock; var b = Ball; var from = b.vertices; var v = new List<Vector3>(); var t = b.triangles; for (int i = 0; i < t.Length; i++) { var q = from[t[i]] * 2; v.Add(new Vector3(Mathf.Round(q.x * 1.6f), Mathf.Round(q.y * 1.6f), Mathf.Round(q.z * 1.6f)) * 0.17f + from[t[i]] * 0.55f); }
+    rock = new Mesh(); rock.SetVertices(v); rock.SetUVs(0, v.Select(q => new Vector2(q.x + q.z, q.y + q.z)).ToList()); rock.SetTriangles(Enumerable.Range(0, v.Count).ToArray(), 0); rock.RecalculateNormals(); rock.RecalculateTangents(); return rock;
+  } }
 
   MeshRenderer Piece(Mesh mesh, Vector3 at, Quaternion turn, Vector3 scale, Color color, Material mat, Transform parent = null) {
     var go = new GameObject("fx"); go.transform.SetParent(parent ? parent : root, false); go.transform.localPosition = at; go.transform.localRotation = turn; go.transform.localScale = scale;
@@ -103,17 +109,15 @@ public class Fx {
     }
     var now = new HashSet<object>();
     foreach (var s in g.shots) {
-      now.Add(s); bool arrow = s.look is "arrow" or "web"; float r = (float)s.r;
-      if (!held.TryGetValue(s, out var go)) held[s] = go = Piece(Ball, default, default, arrow ? new Vector3(.12f, .12f, 1.1f) : Vector3.one * r * 1.7f, Space3.Rgb(s.color, 0.95f), Glow).gameObject;
-      go.transform.SetPositionAndRotation(Space3.At(s.pos, 1), Quaternion.LookRotation(Space3.At(s.dir))); if (!arrow && Random.value < dt * 30) Burst(go.transform.position, Space3.Rgb(s.color), 1, Vector3.zero);
+      now.Add(s); if (!held.TryGetValue(s, out var go)) held[s] = go = Launch(s); Fly(s, go, dt);
     }
     foreach (var s in g.souls) { now.Add(s); if (!held.TryGetValue(s, out var go)) held[s] = go = Piece(Ball, default, default, Vector3.one * 0.45f, Space3.Rgb(0x6ad8ff), Glow).gameObject; go.transform.position = Space3.At(s.pos, 0.9 + Mathf.Sin(Time.time * 3) * 0.15); }
     foreach (var t in g.traps) { now.Add(t); if (!held.ContainsKey(t)) held[t] = Piece(Slice(360, 0.6f), Space3.At(t.pos, 0.07), default, new Vector3((float)t.r, 1, (float)t.r) * 0.6f, Space3.Rgb(0xffb060, 0.7f), Glow).gameObject; }
     foreach (var d in g.drops) {
       now.Add(d); if (!held.TryGetValue(d, out var go)) { ColorUtility.TryParseHtmlString(Data.Rarities[d.item.rarity].color, out var c); held[d] = go = Stage.Prop("lootbag", Space3.At(d.pos)); Piece(Bar, new Vector3(0, 0.2f, 0), Quaternion.Euler(-90, 0, 0), new Vector3(0.35f, 1, 3), Dim(c, .5f), Glow, go.transform); Piece(Slice(360, 0.5f), Vector3.up * 0.06f, default, Vector3.one * 0.9f, c, Glow, go.transform); }
     }
-    foreach (var key in held.Keys.Where(k => !now.Contains(k)).ToList()) { Object.Destroy(held[key]); held.Remove(key); }
+    foreach (var key in held.Keys.Where(k => !now.Contains(k)).ToList()) { if (key is Shot hit) Burst(held[key].transform.position, hit.look == "rock" ? new Color(.45f, .38f, .3f) : Space3.Rgb(hit.color), 9, Vector3.zero); Object.Destroy(held[key]); held.Remove(key); }
     shake = Mathf.MoveTowards(shake, 0, dt * 0.9f);
   }
-  public void Clear() { foreach (var s in shapes) Object.Destroy(s.go); foreach (var h in held.Values) Object.Destroy(h); shapes.Clear(); held.Clear(); sparks.Clear(); fire.Clear(); ash.Clear(); }
+  public void Clear() { foreach (var s in shapes) Object.Destroy(s.go); foreach (var h in held.Values) Object.Destroy(h); shapes.Clear(); held.Clear(); sparks.Clear(); fire.Clear(); ash.Clear(); mist.Clear(); }
 }

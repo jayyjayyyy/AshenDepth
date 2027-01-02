@@ -5,6 +5,7 @@ import { BVHLoader } from "three/examples/jsm/loaders/BVHLoader.js";
 import { Avatar, ensureModels } from "../src/game/models.js";
 import { loadProp } from "../src/game/props.js";
 import { textures } from "../src/game/textures.js";
+import { growth } from "../src/game/walldecor.js";
 import { sfx, SOUND_NAMES } from "../src/game/sfx.js";
 import { Music } from "../src/game/music.js";
 import moves from "./unity-moves.json";
@@ -48,8 +49,8 @@ export async function custom(name, file, mine) {
 export async function borrowed(key, a) {
   const out = [], mine = bones(a);
   for (const [name, from] of Object.entries(moves[key] ?? {})) {
-    if (a.anim.attacks[name]) continue;
     if (from.includes("@")) { const [file, strike] = from.split("@"), clip = await custom(name, file, mine); out.push([name, clip, +strike]); continue; }
+    if (a.anim.attacks[name]) continue;
     const [who, which] = from.split("."); await ensureModels([who]); const b = who === key ? a : new Avatar(who, 1); b.mixer.stopAllAction();
     const theirs = bones(b), home = new Map(Object.entries(theirs).map(([n, o]) => [o.name, n])), move = b.anim.attacks[which], tracks = [];
     if (!move) throw new Error(`${key}.${name}: there is no ${from}`);
@@ -74,7 +75,7 @@ export async function model(key) {
   const add = (clip, name) => { if (clip) { const c = clip.clone(); c.name = name; clips.push(c); } };
   const gait = (k) => { const g = a.motion.info?.[k]; return g ? `${k}~${(g.speed * a.motion.scale()).toFixed(3)}~${g.feet[0].strike.toFixed(3)}` : k; }; // the speed a stride was made for, one metre tall
   add(a.anim.idle, "idle"); add(a.anim.run, gait("run")); if (a.anim.walk !== a.anim.run) add(a.anim.walk, gait("walk"));
-  for (const [k, m] of Object.entries(a.anim.attacks)) add(m.full, `${k}@${m.strike.toFixed(3)}`); // every ability with a motion of its own too
+  for (const [k, m] of Object.entries(a.anim.attacks)) if (!moves[key]?.[k]?.includes("@")) add(m.full, `${k}@${m.strike.toFixed(3)}`); // every ability with a motion of its own too
   for (const [k, clip, strike] of await borrowed(key, a)) add(clip, `${k}@${strike.toFixed(3)}`);
   body.traverse((o) => { if (o.isMesh) o.material.emissiveIntensity = Math.min(1, o.material.emissiveIntensity); });
   // A wrapper keeps every clip's path the same however many things sit beside the body.
@@ -83,6 +84,11 @@ export async function model(key) {
 }
 export async function prop(key) { const s = new THREE.Scene(), m = (await loadProp(key)).clone(); m.name = "body"; s.add(m); return gltf(s); }
 
+// What grows on the walls: moss, hanging moss and ivy, each with a normal map.
+export async function moss() {
+  const all = {}; for (const [name, m] of Object.entries(growth())) { all[name] = m.map.image.toDataURL("image/png").split(",")[1]; all[name + "_n"] = m.normalMap.image.toDataURL("image/png").split(",")[1]; }
+  return all;
+}
 export async function stone() {
   const t = textures(), all = {};
   for (const k of ["floor", "wall", "cap"]) for (const [as, map] of [["", t[k].map], ["_n", t[k].normalMap]]) all[k + as] = map.image.toDataURL("image/png").split(",")[1];

@@ -25,7 +25,7 @@ public class Player : Body {
   public V dash; public double dashT, dashSpeed, dashMult, dashStun; public readonly HashSet<Enemy> dashHit = new(); public Swing swing; public AbilityEffect counter; public string counterId;
 }
 public class Ally : Body { public AllyDef def; public string slot, item; public double hp, maxHp, power = 1, life, cd, biteCd, healT = 3, lostT; public bool raised, gone; public bool Alive => life > 0 && hp > 0; }
-public class Shot : Body { public bool mine, ally, pierce, boom; public V dir; public double speed, left, dmg, blast, slow; public uint color; public AbilityEffect fx; public Enemy from; public readonly HashSet<Enemy> hit = new(); public string look; }
+public class Shot : Body { public bool mine, ally, pierce, boom; public V dir; public double speed, left, far, dmg, blast, slow; public uint color; public AbilityEffect fx; public Enemy from; public readonly HashSet<Enemy> hit = new(); public string look; }
 public class Zone { public bool mine; public V pos; public double r, t, every, dmg; public int left; public uint color; public AbilityEffect fx; public Enemy from; public string sound; }
 public class Trap { public V pos; public double r, arm, life, dmg; public AbilityEffect fx; }
 public class Soul { public V pos; public double t; }
@@ -156,7 +156,7 @@ public partial class Game {
     var at = Nearest(p.pos, basic ? 13 : 15); var dir = at != null ? (at.pos - p.pos).Unit : p.face;
     double wind = basic ? 0.2 : 0.3, dur = basic ? 0.42 : 0.55;
     p.aim = dir; p.aimT = dur; if (!Moving) p.face = dir;
-    p.Swing(basic ? "attack" : id, wind); // an ability plays the motion made for it p.swing = new Swing { strikeIn = wind, dur = dur, dir = dir, step = basic ? 0.42 : 0.72, left = basic ? 0.42 : 0.72 };
+    p.Swing(basic ? "attack" : id, wind); p.swing = new Swing { strikeIn = wind, dur = dur, dir = dir, step = basic ? 0.42 : 0.72, left = basic ? 0.42 : 0.72 };
     if (basic) p.cds[id] = Math.Max(p.cds[id], wind + 0.14);
     var effects = Data.Abilities[id].effects; double power = Rules.Power(hero, id).dmg; bool steady = false;
     if (basic && hero.classId == "archer" && p.stillT >= 0.8) { steady = true; p.stillT = 0; Ring(p.pos, 1.2, 0xffd24a, 0.25); } // Steady Aim: a heavy piercing shot
@@ -345,7 +345,7 @@ public partial class Game {
   }
 
   // ---------- shots, blasts and traps ----------
-  void Shoot(Shot s) { s.pos += s.dir * 0.6; s.Face(s.dir); shots.Add(s); }
+  void Shoot(Shot s) { s.far = s.left; s.pos += s.dir * 0.6; s.Face(s.dir); shots.Add(s); }
   void UpdateShots(double dt) {
     for (int i = shots.Count - 1; i >= 0; i--) {
       if (i >= shots.Count) continue;

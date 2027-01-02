@@ -153,6 +153,15 @@ static class Tests {
     z.pos = g.p.pos + new V(2, 0); z.asleep = false; g.foes.Add(z); z.hp = z.maxHp = 1e9; Run(3); Check("fighting", 0.8); return told;
   }
 
+  // A boss's slam throws rocks: they hurt if they hit you, and a hero's blow carries them a step forward.
+  static string Rocks() {
+    var g = new Game(new Rng(3)); g.show = _ => { }; g.Start(Rules.NewHero("mage")); var boss = g.foes.First(e => e.isBoss); boss.hp = boss.maxHp = 1e9; g.foes.Clear(); g.foes.Add(boss);
+    List<Shot> All() => g.shots.Where(s => s.look == "rock").ToList(); g.p.pos = Level.Center(g.map.boss) + new V(0, 5); for (int i = 0; i < 900 && All().Count == 0; i++) { g.p.invuln = 9; g.Update(1 / 30.0); }
+    int n = All().Count; if (n < 6) throw new Exception($"{n} rocks from a slam"); var rock = All()[0]; g.p.pos = rock.pos + rock.dir * 0.8; g.p.invuln = 0; double had = g.hero.hp; g.Update(1 / 30.0); g.Update(1 / 30.0); if (g.hero.hp >= had) throw new Exception("a rock went through the hero");
+    g = new Game(new Rng(3)); g.show = _ => { }; g.Start(Rules.NewHero("knight")); g.foes.Clear(); var from = g.p.pos; g.p.invuln = 9; g.Use(g.hero.Class.basic); for (int i = 0; i < 12; i++) g.Update(1 / 30.0); double step = g.p.pos.To(from); if (step < 0.2) throw new Exception("no step into the swing");
+    return $"slams: {n} rocks, each hurts; a swing steps {step:0.00} forward";
+  }
+
   static int Main(string[] args) {
     var want = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "../../../golden.txt")); var got = Golden().ToList(); int bad = 0;
     for (int i = 0; i < Math.Max(want.Length, got.Count); i++) {
@@ -161,7 +170,7 @@ static class Tests {
     }
     Console.WriteLine(bad == 0 ? $"rules: all {got.Count} results match the web version" : $"rules: {bad} of {want.Length} differ");
     Fixed(); foreach (var s in new[] { "vault", "sanctum", "finds", "demon", "mordecai" }) Console.WriteLine(Secrets(s));
-    Console.WriteLine(Spread());
+    Console.WriteLine(Spread()); Console.WriteLine(Rocks());
     foreach (var c in Data.ClassOrder) Console.WriteLine(Play(c, null, 13, 11));
     Console.WriteLine(Play("necromancer", "rush", 16, 5)); Console.WriteLine(Play("knight", "daily", 7, 6));
     const string sounds = "unity/Assets/Resources/web/sounds"; // only there after `npm run unity:assets`

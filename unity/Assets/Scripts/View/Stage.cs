@@ -11,10 +11,10 @@ public class Stage {
 
   public Stage() {
     Light Lamp(string name, Color c, float power, float range) { var l = new GameObject(name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.intensity = power; l.range = range; return l; }
-    lantern = Lamp("Lantern", new Color(1, .78f, .55f), 26, 12);
+    lantern = Lamp("Lantern", new Color(1, .74f, .5f), 15, 9.5f);
     // Cold light from high up behind everyone: it rims heads and shoulders, and throws their shadows toward you.
-    moon = Lamp("Moonlight", new Color(.62f, .7f, .92f), 0.3f, 1); moon.type = LightType.Directional; moon.transform.rotation = Quaternion.LookRotation(new Vector3(.35f, -1, -.62f)); moon.shadowStrength = 0.85f; moon.shadowBias = 0.6f; moon.shadowNormalBias = 0.5f; Shadows(); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
-    RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = 17; RenderSettings.fogEndDistance = 42; // on in the scene too (Setup.cs), or the build leaves it out
+    moon = Lamp("Moonlight", new Color(.55f, .65f, .95f), 0.13f, 1); moon.type = LightType.Directional; moon.transform.rotation = Quaternion.LookRotation(new Vector3(.35f, -1, -.62f)); moon.shadowStrength = 0.85f; moon.shadowBias = 0.6f; moon.shadowNormalBias = 0.5f; Shadows(); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
+    RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = 15.5f; RenderSettings.fogEndDistance = 30; // on in the scene too (Setup.cs), or the build leaves it out
     // Something for metal to reflect: warm light from above, dark below. Without it armor is nearly black.
     var glow = new Cubemap(8, TextureFormat.RGBA32, false); foreach (var side in new[] { CubemapFace.PositiveX, CubemapFace.NegativeX, CubemapFace.PositiveY, CubemapFace.NegativeY, CubemapFace.PositiveZ, CubemapFace.NegativeZ }) for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) glow.SetPixel(side, x, y, Color.Lerp(new Color(.12f, .11f, .14f), new Color(.62f, .52f, .44f), side == CubemapFace.PositiveY ? 1 : side == CubemapFace.NegativeY ? 0 : 1 - y / 7f));
     glow.Apply(); RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom; RenderSettings.customReflectionTexture = glow;
@@ -28,36 +28,52 @@ public class Stage {
   public void Build(Game game) {
     g = game; if (root) { Object.Destroy(root.gameObject); Resources.UnloadUnusedAssets(); } root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); secret.Clear(); gates = challengeGates = null;
     var m = g.map; var rng = new System.Random((int)(g.seed % 1000000) + m.number); var theme = g.theme != null ? Data.Themes[g.theme] : null; var stone = theme != null ? Space3.Rgb((uint)theme.stone) : Color.white;
-    RenderSettings.ambientLight = m.rest ? new Color(.26f, .2f, .17f) : new Color(.115f, .112f, .13f); RenderSettings.fogColor = m.rest ? new Color(.05f, .03f, .02f) : g.theme == "frozen" ? new Color(.03f, .05f, .08f) : g.theme == "forge" ? new Color(.07f, .025f, .01f) : new Color(.022f, .018f, .034f);
+    RenderSettings.ambientLight = m.rest ? new Color(.13f, .1f, .085f) : new Color(.04f, .039f, .05f); RenderSettings.fogColor = m.rest ? new Color(.05f, .03f, .02f) : g.theme == "frozen" ? new Color(.03f, .05f, .08f) : g.theme == "forge" ? new Color(.07f, .025f, .01f) : new Color(.01f, .008f, .014f);
     Material Mat(string name, Color c) { var mat = new Material(Resources.Load<Material>("Stone/" + name)); mat.SetColor("_BaseColor", c * stone); return mat; }
     var red = new Color(1, .74f, .68f); var warm = m.rest ? new Color(1, .88f, .74f) : Color.white;
     var parts = new Dictionary<string, Quads>(); Quads Part(string k) => parts.TryGetValue(k, out var q) ? q : parts[k] = new Quads();
     bool Boss(int x, int y) => m.boss != null && x >= m.boss.x - 1 && x <= m.boss.x + m.boss.w && y >= m.boss.y - 1 && y <= m.boss.y + m.boss.h;
     int Hid(int x, int y) => m.Open(x, y) ? m.Secret(y * m.size + x) : 0;
+    var faces = new List<(Vector3 at, Vector3 way)>(); var tops = new List<Vector3>();
     for (int y = -1; y <= m.size; y++) for (int x = -1; x <= m.size; x++) {
       var c = Space3.At(Level.Center(x, y));
       if (m.Open(x, y)) { Part(Hid(x, y) > 0 ? "floor " + Hid(x, y) : Boss(x, y) ? "floor boss" : "floor").Flat(c, rng.Next(4)); continue; }
       bool top = false; int hidden = 99; string zone = Boss(x, y) ? " boss" : "";
       for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) if (m.Open(x + ox, y + oy)) { top = true; hidden = Mathf.Min(hidden, Hid(x + ox, y + oy)); }
       if (!top) continue; if (hidden > 0) zone = " " + hidden;
-      Part("cap" + zone).Flat(c + Vector3.up * High, rng.Next(4));
+      Part("cap" + zone).Flat(c + Vector3.up * High, rng.Next(4)); if (hidden == 0) tops.Add(c);
       foreach (var (ox, oy) in Four) {
         if (!m.Open(x + ox, y + oy)) continue;
-        Part("wall" + zone).Side(c, new Vector3(ox, 0, -oy), High);
+        Part("wall" + zone).Side(c, new Vector3(ox, 0, -oy), High); if (hidden == 0 && oy >= 0) faces.Add((c + new Vector3(ox, 0, -oy), new Vector3(ox, 0, -oy))); // you never see the far side
         if (hidden == 0 && !m.Open(x + oy, y + ox) && !m.Open(x - oy, y - ox) && (x * 7 + y * 13) % 4 == 0 && !m.rooms.Any(r => x == r.cx || y == r.cy)) Prop("carved_pillar", c + new Vector3(ox, 0, -oy), 1, root);
       }
     }
     Transform Group(string zone) { if (!int.TryParse(zone, out int k)) return root; if (!secret.TryGetValue(k, out var go)) { secret[k] = go = new GameObject("Secret " + k); go.transform.SetParent(root, false); } return go.transform; }
     foreach (var (name, q) in parts) {
       var go = new GameObject(name); go.transform.SetParent(Group(name.Split(' ').Last()), false);
-      go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); var skin = go.AddComponent<MeshRenderer>(); skin.sharedMaterial = Mat(name.Split(' ')[0], (name.EndsWith("boss") ? red : warm) * (name.StartsWith("cap") ? 0.4f : 1)); skin.shadowCastingMode = name.StartsWith("floor") ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+      go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); var skin = go.AddComponent<MeshRenderer>(); skin.sharedMaterial = Mat(name.Split(' ')[0], (name.EndsWith("boss") ? red : warm) * (name.StartsWith("cap") ? 0.3f : 1)); skin.shadowCastingMode = name.StartsWith("floor") ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.TwoSided;
     }
     foreach (var r in m.rooms) foreach (var (x, y, nx, ny) in new[] { (r.cx, r.y - 1, 0, 1), (r.cx, r.y + r.h, 0, -1), (r.x - 1, r.cy, 1, 0), (r.x + r.w, r.cy, -1, 0) }) {
       if (m.Open(x, y) || r.kind == "crack" || (r != m.boss && !m.rest && rng.NextDouble() < 0.35)) continue;
       var at = Space3.At(Level.Center(x, y)) + new Vector3(nx * 1.05f, 1.15f, -ny * 1.05f); Prop("torch", at, 1, root).transform.rotation = Quaternion.LookRotation(new Vector3(nx, 0, -ny)); torches.Add(at + new Vector3(nx, 0, -ny) * 0.55f + Vector3.up * 1.25f);
     }
     for (int i = m.open.Count(o => o) / 30; i > 0; i--) { int k = rng.Next(m.open.Length); if (m.open[k] && m.Secret(k) == 0) Prop(rng.Next(3) switch { 0 => "bone_scatter", 1 => "cave_fungi", _ => "mineral_outcrop" }, Space3.At(Level.Center(k % m.size, k / m.size)) + new Vector3((float)rng.NextDouble() - .5f, 0, (float)rng.NextDouble() - .5f) * 1.4f, 0.65f, root).transform.Rotate(0, rng.Next(360), 0); }
-    gates = Gates(m.gates); challengeGates = Gates(m.challengeGates);
+    Grow(faces, tops, rng); gates = Gates(m.gates); challengeGates = Gates(m.challengeGates);
+  }
+  // Moss, hanging moss and ivy, scattered over the walls as the web version does it (walldecor.js). One mesh for each kind.
+  void Grow(List<(Vector3 at, Vector3 way)> faces, List<Vector3> tops, System.Random rng) {
+    var kinds = new Dictionary<string, Quads>(); float R() => (float)rng.NextDouble(); void Put(string kind, Vector3 mid, Vector3 right, Vector3 up) { if (!kinds.TryGetValue(kind, out var q)) kinds[kind] = q = new Quads(); q.Patch(mid, right, up); }
+    string Moss() => R() < 0.5f ? "moss" : "moss2"; void Carpet(Vector3 at, float wide, float deep) { var turn = Quaternion.Euler(0, R() * 360, 0); Put(Moss(), at, turn * Vector3.right * wide / 2, turn * Vector3.forward * deep / 2); }
+    foreach (var c in tops) if (R() < 0.42f) for (int i = R() < 0.4f ? 2 : 1; i > 0; i--) { float s = 1.1f + R() * 1.3f; Carpet(c + new Vector3((R() - .5f) * 1.6f, High + 0.01f + i * 0.005f, (R() - .5f) * 1.6f), s, s * (0.75f + R() * 0.5f)); }
+    foreach (var (foot, way) in faces) {
+      if (torches.Any(t => Mathf.Abs(t.x - foot.x) < 1.3f && Mathf.Abs(t.z - foot.z) < 1.3f)) continue; // it would have burnt
+      var right = Vector3.Cross(way, Vector3.up); float w = way.z < 0 ? 1 : 0.6f; Vector3 On(float wide, float high, float off) => foot + right * ((R() - .5f) * wide) + Vector3.up * high + way * off; // the walls facing you carry the most
+      if (R() < 0.45f * w) { float tall = 0.9f + R() * 1.7f; Put("hang", On(1.2f, High + 0.05f - tall / 2, 0.03f + R() * 0.02f), right * (0.45f + R() * 0.5f), Vector3.up * tall / 2); }
+      if (R() < 0.16f * w) { float tall = 1.6f + R() * 1.5f; Put("ivy", On(0.9f, tall / 2, 0.055f), right * (0.6f + R() * 0.45f), Vector3.up * tall / 2); }
+      if (R() < 0.45f * w) { float s = 0.4f + R() * 0.5f; var spin = Quaternion.AngleAxis(R() * 360, way); Put(Moss(), On(1.2f, 0.3f + R() * R() * 2, 0.025f), spin * right * s, spin * Vector3.up * s * 0.75f); }
+      if (R() < 0.36f) Carpet(On(1.4f, 0.012f + R() * 0.004f, 0.3f + R() * 0.3f), 1.2f + R() * 1.2f, 0.9f + R() * 0.9f);
+    }
+    foreach (var (kind, q) in kinds) { var go = new GameObject(kind); go.transform.SetParent(root, false); go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); var skin = go.AddComponent<MeshRenderer>(); skin.sharedMaterial = Resources.Load<Material>("Stone/" + kind); skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
   }
   GameObject Gates(List<Tile> tiles) {
     var all = new GameObject("Gates"); all.transform.SetParent(root, false);
@@ -113,6 +129,7 @@ public class Stage {
     }
     public void Flat(Vector3 c, int turn) => Add(c + new Vector3(-1, 0, -1), c + new Vector3(-1, 0, 1), c + new Vector3(1, 0, 1), c + new Vector3(1, 0, -1), Vector3.up, turn, 1);
     public void Side(Vector3 c, Vector3 way, float high) { var right = Vector3.Cross(way, Vector3.up); var at = c + way; Add(at - right, at - right + Vector3.up * high, at + right + Vector3.up * high, at + right, way, 0, high / 2); }
+    public void Patch(Vector3 mid, Vector3 right, Vector3 up) => Add(mid - right - up, mid - right + up, mid + right + up, mid + right - up, Vector3.Cross(up, right).normalized, 0, 1);
     public Mesh Mesh() { var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateTangents(); m.RecalculateBounds(); return m; }
   }
 }
