@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.SceneManagement;
@@ -17,8 +18,7 @@ public static class Setup {
   [MenuItem("Ashen Depths/Set up")]
   public static void Prepare() {
     if (!Directory.Exists(Res + "web")) throw new Exception("No art yet. Run `npm run unity:assets` in the repo first.");
-    bool fresh = !GraphicsSettings.defaultRenderPipeline; Graphics(); Textures(); Stone();
-    if (fresh) AssetDatabase.ImportAsset(Res + "web", ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate); // models imported before the pipeline was set have materials it can't draw
+    Graphics(); Textures(); Stone(); Models();
     var panel = Asset<PanelSettings>(Res + "Panel.asset"); panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Res + "ui.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1280, 720); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = 1; EditorUtility.SetDirty(panel);
     foreach (var model in Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories)) if (AssetDatabase.LoadAllAssetsAtPath(model).OfType<Texture2D>().Any() || !AssetDatabase.GetDependencies(model).Any(d => d.Contains("/pictures/"))) throw new Exception($"{model} isn't using the compressed files in web/pictures.");
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
@@ -39,6 +39,15 @@ public static class Setup {
     const string path = "Assets/Settings/Look.asset"; AssetDatabase.DeleteAsset(path); var p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, path);
     var bloom = p.Add<Bloom>(true); bloom.intensity.value = 0.7f; bloom.threshold.value = 1; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.32f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.25f;
     foreach (var c in p.components) AssetDatabase.AddObjectToAsset(c, p); return p;
+  }
+  // Models imported before the pipeline was set have materials it can't draw: they'd be invisible. glTFast also remembers
+  // the first pipeline it saw, so importing them again isn't enough until it forgets.
+  static void Models() {
+    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => !AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph"))).ToArray();
+    var blank = Blank(); if (blank.Length == 0) return;
+    foreach (var type in new[] { "RenderPipelineUtils", "Materials.MaterialGenerator" }) Type.GetType($"GLTFast.{type}, glTFast", true).GetMethod("ResetStaticsOnLoad", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
+    foreach (var f in blank) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
+    blank = Blank(); if (blank.Length > 0) throw new Exception($"{blank.Length} models would be invisible, such as {blank[0]}.");
   }
   static void Textures() {
     foreach (var file in new[] { "floor", "wall", "cap" }) if (AssetImporter.GetAtPath($"{Res}web/textures/{file}_n.png") is TextureImporter n && n.textureType != TextureImporterType.NormalMap) { n.textureType = TextureImporterType.NormalMap; n.SaveAndReimport(); }
