@@ -65,7 +65,10 @@ public static class Setup {
   }
 }
 
-// Roughness and normal maps hold numbers, not colors.
+// Roughness and normal maps hold numbers, not colors. Nobody sees a roughness map itself, so half size is enough.
 class Pictures : AssetPostprocessor {
-  void OnPreprocessTexture() { if (assetPath.Contains("/pictures/") && assetPath.Contains("_data.")) ((TextureImporter)assetImporter).sRGBTexture = false; }
+  void OnPreprocessTexture() {
+    if (!assetPath.Contains("/pictures/") || !assetPath.Contains("_data.")) return;
+    var t = (TextureImporter)assetImporter; t.sRGBTexture = false; if (assetPath.Contains("_rough_")) t.maxTextureSize = 512;
+  }
 }

@@ -13,11 +13,12 @@ import { createServer } from "vite";
 const out = "unity/Assets/Resources/web", only = process.argv.slice(2);
 const put = async (file, data) => { const f = path.join(out, file); await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, data); };
 // Unity compresses a picture only when it's a file of its own, not when it sits inside the model.
-// "_data" marks the ones that hold numbers, not colors (see Setup.cs).
+// "_data" marks the ones that hold numbers, not colors, and "_rough" the shine maps among them (see Setup.cs).
 const putModel = async (file, gltf) => {
-  const data = new Set(gltf.materials.flatMap((m) => [m.normalTexture, m.pbrMetallicRoughness?.metallicRoughnessTexture, m.occlusionTexture]).filter(Boolean).map((t) => gltf.textures[t.index].source));
+  const used = (pick) => new Set(gltf.materials.flatMap(pick).filter(Boolean).map((t) => gltf.textures[t.index].source));
+  const rough = used((m) => m.pbrMetallicRoughness?.metallicRoughnessTexture), data = used((m) => [m.normalTexture, m.occlusionTexture]);
   for (const [i, img] of (gltf.images ?? []).entries()) {
-    const [head, body] = img.uri.split(","), name = `${path.basename(file, ".gltf")}_${i}${data.has(i) ? "_data" : ""}.${head.includes("png") ? "png" : "jpg"}`;
+    const [head, body] = img.uri.split(","), name = `${path.basename(file, ".gltf")}_${i}${rough.has(i) ? "_rough_data" : data.has(i) ? "_data" : ""}.${head.includes("png") ? "png" : "jpg"}`;
     await put(`pictures/${name}`, Buffer.from(body, "base64")); gltf.images[i] = { uri: `../pictures/${name}` };
   }
   await put(file, JSON.stringify(gltf));
