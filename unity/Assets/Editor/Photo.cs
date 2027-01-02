@@ -8,9 +8,10 @@ using UnityEngine.UIElements;
 // Plays the real game for a moment and photographs it, buttons and menus included, to Build/photo-*.jpg, so a build nobody
 // could see is noticed here and not on a phone. Called by .github/workflows/unity.yml, without -quit and -nographics.
 public static class Photo {
-  public static void Take() { Setup.Prepare(); SessionState.SetBool("photo", true); EditorApplication.EnterPlaymode(); }
+  public static void Take() { Setup.Prepare(); SessionState.SetBool("photo", true); Resume(); EditorApplication.EnterPlaymode(); }
 
-  [InitializeOnLoadMethod] static void Resume() { if (!SessionState.GetBool("photo", false)) return; ShaderUtil.allowAsyncCompilation = false; EditorApplication.update += Step; }
+  // Entering play mode only reloads the code, and runs this again, if the project asks for it. Unity 6.7 doesn't by default.
+  [InitializeOnLoadMethod] static void Resume() { if (!SessionState.GetBool("photo", false)) return; ShaderUtil.allowAsyncCompilation = false; EditorApplication.update -= Step; EditorApplication.update += Step; }
 
   // hero: who to start a game with, or null to stay on the title screen. then: what to set up once the floor is there.
   static readonly (string name, string hero, Action<Boot> then)[] Shots = {

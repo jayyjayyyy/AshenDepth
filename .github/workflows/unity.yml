@@ -93,6 +93,7 @@ jobs:
             "$client" --activate-ulf --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" --include-personal
             trap "\"$client\" --return-ulf || true" EXIT
             timeout 1500 unity-editor -projectPath . -buildTarget Android -executeMethod Photo.Take -logFile - || echo "::warning::No photo of the game was taken."
+            pkill -9 -f Editor/Unity || true; rm -f Temp/UnityLockfile # stuck or done, it must not keep the project locked
             for p in Build/photo-*.jpg; do [ -f "$p" ] && { echo "PHOTO $p"; base64 "$p"; echo "END PHOTO"; }; done
             unity-editor -batchmode -nographics -quit -projectPath . -buildTarget Android -executeMethod Setup.Android -logFile -'
       - if: steps.account.outputs.ready
