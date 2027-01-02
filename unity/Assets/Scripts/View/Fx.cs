@@ -21,7 +21,7 @@ public class Fx {
     var main = sparks.main; main.loop = true; main.maxParticles = 600; main.gravityModifier = 0.9f; main.simulationSpace = ParticleSystemSimulationSpace.World;
     var emission = sparks.emission; emission.enabled = false; var fade = sparks.sizeOverLifetime; fade.enabled = true; fade.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, 0));
     sparks.GetComponent<ParticleSystemRenderer>().sharedMaterial = Make(1, Soft); sparks.Play();
-    fire = Cloud("Fire", 500, sparks, new(0, 1), new(0.25f, 0.8f), new(1, 0)); var hotter = Make(1, Soft); hotter.color = new Color(3.2f, 2.5f, 2); fire.GetComponent<ParticleSystemRenderer>().sharedMaterial = hotter; /* bright enough to bloom, or the lamp beside it washes it out */ ash = Cloud("Ash", 160, sparks, new(0, 0), new(0.3f, 1), new(1, 0));
+    fire = Cloud("Fire", 500, sparks, new(0, 1), new(0.25f, 0.8f), new(1, 0)); var hotter = Make(1, Soft); hotter.color = new Color(3, 1.1f, 0.8f); fire.GetComponent<ParticleSystemRenderer>().sharedMaterial = hotter; /* bright enough to bloom, or the lamp beside it washes it out */ ash = Cloud("Ash", 160, sparks, new(0, 0), new(0.3f, 1), new(1, 0));
   }
   // Soft glowing specks that grow and fade: curve points over their life.
   ParticleSystem Cloud(string name, int most, ParticleSystem like, Keyframe a, Keyframe b, Keyframe c) {
