@@ -391,12 +391,16 @@ public partial class Game {
   // ---------- summons ----------
   Ally Summon(string kind, double life, double power = 1) {
     var d = Data.Allies[kind]; if (Has("grave_bell")) power *= 1.25;
-    var at = p.pos + new V(Rand(-1.2, 1.2), Rand(-1.2, 1.2)); if (level.IsWall(at)) at = p.pos;
-    var a = new Ally { def = d, model = d.model ?? kind, tint = d.tint, height = d.height, r = d.r > 0 ? d.r : 0.45, pos = at, life = life, power = power, maxHp = stats.hp * d.hpPct * power };
-    a.hp = a.maxHp; allies.Add(a); Ring(at, 1.5, Col(d.color)); return a;
+    var a = new Ally { def = d, model = d.model ?? kind, tint = d.tint, height = d.height, r = d.r > 0 ? d.r : 0.45, life = life, power = power, maxHp = stats.hp * d.hpPct * power };
+    a.hp = a.maxHp; a.pos = Beside(a); allies.Add(a); Ring(a.pos, 1.5, Col(d.color)); return a;
+  }
+  // The open spot next to you that is farthest from your other summons.
+  V Beside(Ally a) {
+    double Room(V at) => allies.Where(o => o != a && o.Alive).Select(o => o.pos.To(at)).DefaultIfEmpty(9).Min(); double turn = Rand(0, 6.28);
+    return Enumerable.Range(0, 12).Select(i => p.pos + V.At(turn + i * Math.PI / 6) * (1.3 + a.r)).Where(at => level.Fits(at, a.r)).OrderByDescending(Room).Append(p.pos).First();
   }
   void Wolves(int n) { var pack = allies.Where(a => a.def.id == "wolf" && a.Alive).ToList(); foreach (var w in pack) w.hp = w.maxHp = stats.hp * w.def.hpPct; for (int i = pack.Count; i < Math.Min(4, pack.Count + n); i++) Summon("wolf", double.PositiveInfinity); }
-  void Recall(Ally a) { a.lostT = 0; a.pos = p.pos; for (int i = 0; i < 8; i++) { var at = p.pos + V.At(Rand(0, 6.28)) * 1.6; if (level.Fits(at, a.r)) { a.pos = at; break; } } Ring(a.pos, 1.3, Col(a.def.color)); }
+  void Recall(Ally a) { a.lostT = 0; a.pos = Beside(a); Ring(a.pos, 1.3, Col(a.def.color)); }
   void HurtAlly(Ally a, double raw) { a.hp -= raw * (a.def.dmgTaken > 0 ? a.def.dmgTaken : 1) * Rand(0.9, 1.1); a.Flash(0xff4040); if (a.hp <= 0) a.life = 0; }
   void HurtAllies(V at, double r, double raw) { foreach (var a in allies) if (a.pos.To(at) < r + a.r) HurtAlly(a, raw); }
   readonly Dictionary<string, double> back = new(); // gear slot → when its fallen summon returns
@@ -409,13 +413,16 @@ public partial class Game {
     }
   }
   void UpdateAllies(double dt) {
+    var pack = allies.Where(a => a.def.speed > 0 && a.Alive).ToList(); // they walk in a ring around you, each in its own place
     foreach (var a in allies.ToList()) {
-      var d = a.def; a.life -= dt; a.cd -= dt; a.biteCd -= dt; a.moving = false;
+      var d = a.def; a.life -= dt; a.cd -= dt; a.biteCd -= dt; bool walked = a.moving; a.moving = false;
       if (a.life <= 0) { if (a.slot != null && !a.gone) { back[a.slot] = hero.run.time + 12; Say($"{Data.Summons[d.id].name} fell. It returns in 12s."); } Ring(a.pos, 1.2, Col(d.color), 0.3); allies.Remove(a); continue; }
       if (d.heal > 0 && (a.healT -= dt) <= 0) { a.healT = 3; if (hero.hp < stats.hp) { Heal(stats.hp * d.heal, true); Beam(a.pos, p.pos, Col(d.color)); } }
       double far = a.pos.To(p.pos); bool lost = far > 15 || (far > 9 && !level.Sees(a.pos, p.pos)); a.lostT = lost ? a.lostT + dt : 0;
       if (d.speed > 0 && (far > 24 || a.lostT > 1.5)) Recall(a);
-      var e = Nearest(a.pos, 11); var goal = e?.pos ?? p.pos; double dist = a.pos.To(goal), stop = e == null ? 2.2 : d.breath != null ? d.breath.range - 1.5 : d.ranged > 0 ? d.ranged : e.r + 0.9, dmg = stats.atk * d.dmg * a.power; var dir = (goal - a.pos).Unit;
+      if (d.speed > 0) foreach (var o in allies) if (o != a) { var gap = a.pos - o.pos; double min = a.r + o.r + 0.25, l = gap.Length; if (l < min) level.Move(ref a.pos, (l > 0.001 ? gap.Unit : V.At(a.key)) * ((min - l) / 2), a.r); }
+      var place = p.pos + V.At(pack.IndexOf(a) * 2 * Math.PI / Math.Max(1, pack.Count)) * (1.5 + a.r); bool free = level.Fits(place, a.r);
+      var e = Nearest(a.pos, 11); var goal = e?.pos ?? (free ? place : p.pos); double dist = a.pos.To(goal), stop = e == null ? !free ? 2.2 : walked ? 0.25 : 0.8 : d.breath != null ? d.breath.range - 1.5 : d.ranged > 0 ? d.ranged : e.r + 0.9, dmg = stats.atk * d.dmg * a.power; var dir = (goal - a.pos).Unit;
       if (e != null && d.bite != null && a.biteCd <= 0 && dist < e.r + 1.6) { a.biteCd = d.bite.cd; a.cd = Math.Max(a.cd, 0.5); a.Swing("attack", 0.2); a.Face(dir); Hit(e, dmg * d.bite.mult, new AbilityEffect { stun = d.bite.stun, poison = d.bite.poison }, a.pos, true); }
       else if (dist > stop) { if (d.speed <= 0) continue; var way = !level.CanWalk(a.pos, goal, a.r) ? level.FlowDir(a.pos, a.r) ?? dir : dir; level.Move(ref a.pos, way * (d.speed * dt), a.r); a.Face(way); a.moving = true; }
       else if (e != null && a.cd <= 0) {

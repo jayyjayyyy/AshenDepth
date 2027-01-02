@@ -216,7 +216,7 @@ public partial class Game {
         if (!e.Mighty) { e.Swing("skill", 0.2); Fan(1, 0.14, 12, 0.8, 0.45, 0xff6a2a, "fire"); }
         else { e.Swing("skill", 0.55); WarnLine(e.pos, to, 12, 0.9, 0.55, 0xb070ff); Later(0.55, () => { if (e.dead) return; var aim = (p.pos - e.pos).Unit; int n = e.enraged ? 10 : 8; for (int i = 0; i < n; i++) Bolt(e, aim.Turn(i * 2 * Math.PI / n), 12, 18, e.def.orbs > 0 ? e.def.orbs : 0.8, 0.55, 0xb070ff, "arcane"); }); }
         Rest(0.4); break;
-      case "nova": case "frost_nova": e.frost = what == "frost_nova"; double nova = e.def.novaWind > 0 ? e.def.novaWind : 1.3; Wind("nova_wind", nova, "skill"); Warn(e.pos, 7.5, nova, e.frost ? 0x9ae8ffu : 0x8a5aff); break;
+      case "nova": case "frost_nova": e.frost = what == "frost_nova"; double nova = e.def.novaWind > 0 ? e.def.novaWind : 1.3; Wind("nova_wind", nova, "nova"); Warn(e.pos, 7.5, nova, e.frost ? 0x9ae8ffu : 0x8a5aff); break;
       case "hook": Wind("hook_wind", 0.8, "skill"); WarnLine(e.pos, to, 12, 1.4, 0.8, 0xd8a060); break;
       case "pull": Wind("pull_wind", 0.9, "skill"); Say("The Warden readies its chain. Dodge!"); break;
       case "frost_lines": { int n = e.enraged ? 8 : 6; double a = Math.Atan2(to.z, to.x); e.lines = Enumerable.Range(0, n).Select(i => a + i * 2 * Math.PI / n).ToArray(); foreach (double l in e.lines) WarnLine(e.pos, V.At(l), 13, 1.6, 1, 0x6ac8ff); Wind("lines_wind", 1, "skill"); break; }

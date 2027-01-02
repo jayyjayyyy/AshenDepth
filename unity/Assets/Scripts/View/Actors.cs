@@ -19,7 +19,7 @@ public class Actor {
   static readonly Dictionary<string, (GameObject body, AnimationClip[] clips)> files = new();
   readonly GameObject go; readonly Renderer[] skins; readonly Material[][] own; readonly Dictionary<string, Move> moves = new();
   PlayableGraph graph; AnimationMixerPlayable mixer; MaterialPropertyBlock block; Color tint; string tinted; readonly float height; readonly Cloth cloth; readonly List<TrailRenderer> trails = new();
-  string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, attackHit, flashT, deadT = -1, clock = Random.value * 5; int swings, flashes; Color flash; bool ghost;
+  string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, attackHit, flashT, deadT = -1, clock = Random.value * 5, lunge; int swings, flashes; Color flash; bool ghost;
 
   public Actor(Body b) {
     if (!files.TryGetValue(b.model, out var f)) files[b.model] = f = (Resources.Load<GameObject>($"web/models/{b.model}"), Resources.LoadAll<AnimationClip>($"web/models/{b.model}"));
@@ -51,7 +51,7 @@ public class Actor {
 
   public void Show(Body b, float dt) {
     bool down = b is Enemy { down: > 0 };
-    var turn = Space3.Face(b.yaw); if (down) turn *= Quaternion.Euler(-80, 0, 0);
+    var turn = Space3.Face(b.yaw); if (down) turn *= Quaternion.Euler(-80, 0, 0); if (lunge > 0) { lunge -= dt; turn *= Quaternion.Euler(60 * Mathf.Sin(Mathf.Clamp01(lunge / 0.35f) * Mathf.PI), 0, 0); }
     go.transform.SetPositionAndRotation(Space3.At(b.pos, b.lift), Quaternion.Slerp(go.transform.rotation, turn, 1 - Mathf.Exp(-14 * dt)));
     go.transform.localScale = Vector3.one * (float)(b.height * Bigger * b.scale);
     if (b.swings != swings) { swings = b.swings; Strike(b.move, Mathf.Max(0.05f, (float)b.strikeIn)); }
@@ -64,7 +64,8 @@ public class Actor {
   }
   // Speeds the clip up or slows it down so the blow lands exactly when the simulation says it does.
   void Strike(string how, float hitIn) {
-    string name = how == "skill" && moves.ContainsKey("skill") ? "skill" : Random.value < 0.5f && moves.ContainsKey("attack_alt") ? "attack_alt" : "attack";
+    if (moves.Count == 0) { lunge = 0.35f; return; } // a model with no clips, like the flying blade, tips into its target instead
+    string name = moves.ContainsKey(how) && how != "attack" ? how : Random.value < 0.5f && moves.ContainsKey("attack_alt") ? "attack_alt" : "attack";
     if (!moves.TryGetValue(name, out var m)) return;
     attack = name; attackT = 0; attackHit = hitIn; attackSpeed = Mathf.Clamp(m.strike / hitIn, 0.5f, 2.2f); attackAt = Mathf.Max(0, m.strike - hitIn * attackSpeed); attackWait = Mathf.Max(0, hitIn - (m.strike - attackAt) / attackSpeed);
     attackEnd = hitIn + Mathf.Max(0.15f, Mathf.Min(0.45f, (m.length - m.strike) / attackSpeed));
@@ -75,7 +76,7 @@ public class Actor {
     string on = attack ?? (want != null && moves.ContainsKey(want) ? want : "idle"); float blend = 1 - Mathf.Exp(-(attack != null ? 22 : 11) * dt), sum = 0; int i = 0;
     foreach (var (name, m) in moves) { m.weight += ((name == on ? 1 : 0) - m.weight) * blend; sum += m.weight; }
     foreach (var (name, m) in moves) {
-      m.play.SetTime(name == attack ? Mathf.Min(m.length, attackAt + Mathf.Max(0, attackT - attackWait) * attackSpeed) : name.StartsWith("attack") || name == "skill" ? m.play.GetTime() : clock % m.length);
+      m.play.SetTime(name == attack ? Mathf.Min(m.length, attackAt + Mathf.Max(0, attackT - attackWait) * attackSpeed) : m.strike > 0 ? m.play.GetTime() : clock % m.length);
       mixer.SetInputWeight(i++, sum > 0 ? m.weight / sum : 0);
     }
     graph.Evaluate();
