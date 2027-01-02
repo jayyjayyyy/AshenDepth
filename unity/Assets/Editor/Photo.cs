@@ -23,7 +23,7 @@ public static class Photo {
   const int Wide = 1600, High = 720; static int shot, frames; static bool playing; static RenderTexture world, ui;
   static void Step() {
     var boot = EditorApplication.isPlaying ? UnityEngine.Object.FindAnyObjectByType<Boot>() : null; if (!boot || boot.menus == null) return;
-    if (!world) { boot.eye.targetTexture = world = new RenderTexture(Wide, High, 24); var panel = Resources.Load<PanelSettings>("Panel"); panel.targetTexture = ui = new RenderTexture(Wide, High, 24); panel.clearColor = true; panel.colorClearValue = Color.clear; }
+    if (!world) { Time.captureFramerate = 30; /* the build machine draws slowly; the game should not notice */ boot.eye.targetTexture = world = new RenderTexture(Wide, High, 24); var panel = Resources.Load<PanelSettings>("Panel"); panel.targetTexture = ui = new RenderTexture(Wide, High, 24); panel.clearColor = true; panel.colorClearValue = Color.clear; }
     var (name, hero, then) = Shots[shot];
     if (!playing) { playing = true; frames = 0; if (hero != null) boot.Play(Rules.NewHero(hero)); return; }
     frames++; if (boot.game != null) boot.game.p.invuln = 9;
@@ -48,7 +48,7 @@ public static class Photo {
         for (int c = 0; c < acts.Length; c++) {
           var spot = new V((c - (acts.Length - 1) / 2.0) * 3, far); string act = acts[c]; bool moves = act is "run" or "walk" or "both"; double v = act == "walk" ? 1.6 : 4.6; int n = act is "attack" or "attack_alt" or "slam" ? 10 : 24 + c * 2;
           var b = new Enemy { model = rows[r], height = 1.6, r = 0.5, yaw = 0.6, moving = moves, blow = new V(1, 0), pos = spot }; var way = new V(Math.Sin(0.6), Math.Cos(0.6)); var a = new Actor(b);
-          for (int i = 0; i < n; i++) { if (moves) b.pos = spot - way * (v * Dt * (n - 1 - i)); if (i == 0 && act is ("attack" or "attack_alt" or "slam")) b.Swing(act, 0.3); if (act == "both" && i == n - 10) b.Swing("attack", 0.3); if (act == "hit" && i == n - 4) b.Flash(0xffffff); a.Show(b, Dt); }
+          for (int i = 0; i < n; i++) { if (moves) b.pos = spot - way * (v * Dt * (n - 1 - i)); if (i == 0 && act is ("attack" or "attack_alt" or "slam")) b.Swing(act, 0.3); if (act == "both" && i == n - 10) b.Swing("attack", 0.3); if (act == "hit" && i == n - 4 || act is ("fall" or "dead") && i == n - 1) b.Flash(0xffffff); a.Show(b, Dt); }
           for (int i = 0; i < (act == "fall" ? 9 : act == "dead" ? 30 : 0); i++) a.Die(Dt);
         }
         cam.Render(); RenderTexture.active = strip; sheet.ReadPixels(new Rect(0, 0, strip.width, Cell), 0, (rows.Length - 1 - r) * Cell); RenderTexture.active = null;

@@ -36,8 +36,8 @@ public static class Setup {
   }
   static VolumeProfile Look() {
     const string path = "Assets/Settings/Look.asset"; AssetDatabase.DeleteAsset(path); var p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, path);
-    var bloom = p.Add<Bloom>(true); bloom.intensity.value = 1; bloom.threshold.value = 0.95f; bloom.scatter.value = 0.72f; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.4f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.3f; grade.contrast.value = 16; grade.saturation.value = 14;
-    var split = p.Add<SplitToning>(true); split.shadows.value = new Color(.36f, .4f, .62f); split.highlights.value = new Color(.62f, .5f, .38f); // cold in the dark, warm by the fire
+    var bloom = p.Add<Bloom>(true); bloom.intensity.value = 1; bloom.threshold.value = 0.95f; bloom.scatter.value = 0.72f; var tone = p.Add<Tonemapping>(true); tone.mode.value = TonemappingMode.Neutral; var edge = p.Add<Vignette>(true); edge.intensity.value = 0.4f; var grade = p.Add<ColorAdjustments>(true); grade.postExposure.value = 0.3f; grade.contrast.value = 18; grade.saturation.value = 10;
+    var split = p.Add<SplitToning>(true); split.shadows.value = new Color(.46f, .48f, .54f); split.highlights.value = new Color(.55f, .5f, .44f); // cold in the dark, warm by the fire
     foreach (var c in p.components) AssetDatabase.AddObjectToAsset(c, p); return p;
   }
   // Models imported before the pipeline was set have materials it can't draw: they'd be invisible. glTFast also remembers

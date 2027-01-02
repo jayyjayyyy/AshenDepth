@@ -11,9 +11,9 @@ public class Stage {
 
   public Stage() {
     Light Lamp(string name, Color c, float power, float range) { var l = new GameObject(name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.intensity = power; l.range = range; return l; }
-    lantern = Lamp("Lantern", new Color(1, .78f, .55f), 20, 12);
+    lantern = Lamp("Lantern", new Color(1, .78f, .55f), 26, 12);
     // Cold light from high up behind everyone: it rims heads and shoulders, and throws their shadows toward you.
-    moon = Lamp("Moonlight", new Color(.5f, .6f, 1), 0.75f, 1); moon.type = LightType.Directional; moon.transform.rotation = Quaternion.LookRotation(new Vector3(.35f, -1, -.62f)); moon.shadowStrength = 0.85f; moon.shadowBias = 0.6f; moon.shadowNormalBias = 0.5f; Shadows(); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
+    moon = Lamp("Moonlight", new Color(.62f, .7f, .92f), 0.3f, 1); moon.type = LightType.Directional; moon.transform.rotation = Quaternion.LookRotation(new Vector3(.35f, -1, -.62f)); moon.shadowStrength = 0.85f; moon.shadowBias = 0.6f; moon.shadowNormalBias = 0.5f; Shadows(); for (int i = 0; i < Lights; i++) lamps.Add(Lamp("Torchlight", new Color(1, .55f, .24f), 16, 9));
     RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = 17; RenderSettings.fogEndDistance = 42; // on in the scene too (Setup.cs), or the build leaves it out
     // Something for metal to reflect: warm light from above, dark below. Without it armor is nearly black.
     var glow = new Cubemap(8, TextureFormat.RGBA32, false); foreach (var side in new[] { CubemapFace.PositiveX, CubemapFace.NegativeX, CubemapFace.PositiveY, CubemapFace.NegativeY, CubemapFace.PositiveZ, CubemapFace.NegativeZ }) for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) glow.SetPixel(side, x, y, Color.Lerp(new Color(.12f, .11f, .14f), new Color(.62f, .52f, .44f), side == CubemapFace.PositiveY ? 1 : side == CubemapFace.NegativeY ? 0 : 1 - y / 7f));
@@ -28,7 +28,7 @@ public class Stage {
   public void Build(Game game) {
     g = game; if (root) { Object.Destroy(root.gameObject); Resources.UnloadUnusedAssets(); } root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); secret.Clear(); gates = challengeGates = null;
     var m = g.map; var rng = new System.Random((int)(g.seed % 1000000) + m.number); var theme = g.theme != null ? Data.Themes[g.theme] : null; var stone = theme != null ? Space3.Rgb((uint)theme.stone) : Color.white;
-    RenderSettings.ambientLight = m.rest ? new Color(.26f, .2f, .17f) : new Color(.125f, .12f, .17f); RenderSettings.fogColor = m.rest ? new Color(.05f, .03f, .02f) : g.theme == "frozen" ? new Color(.03f, .05f, .08f) : g.theme == "forge" ? new Color(.07f, .025f, .01f) : new Color(.022f, .018f, .034f);
+    RenderSettings.ambientLight = m.rest ? new Color(.26f, .2f, .17f) : new Color(.115f, .112f, .13f); RenderSettings.fogColor = m.rest ? new Color(.05f, .03f, .02f) : g.theme == "frozen" ? new Color(.03f, .05f, .08f) : g.theme == "forge" ? new Color(.07f, .025f, .01f) : new Color(.022f, .018f, .034f);
     Material Mat(string name, Color c) { var mat = new Material(Resources.Load<Material>("Stone/" + name)); mat.SetColor("_BaseColor", c * stone); return mat; }
     var red = new Color(1, .74f, .68f); var warm = m.rest ? new Color(1, .88f, .74f) : Color.white;
     var parts = new Dictionary<string, Quads>(); Quads Part(string k) => parts.TryGetValue(k, out var q) ? q : parts[k] = new Quads();
@@ -50,7 +50,7 @@ public class Stage {
     Transform Group(string zone) { if (!int.TryParse(zone, out int k)) return root; if (!secret.TryGetValue(k, out var go)) { secret[k] = go = new GameObject("Secret " + k); go.transform.SetParent(root, false); } return go.transform; }
     foreach (var (name, q) in parts) {
       var go = new GameObject(name); go.transform.SetParent(Group(name.Split(' ').Last()), false);
-      go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); var skin = go.AddComponent<MeshRenderer>(); skin.sharedMaterial = Mat(name.Split(' ')[0], name.EndsWith("boss") ? red : warm); skin.shadowCastingMode = name.StartsWith("floor") ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+      go.AddComponent<MeshFilter>().sharedMesh = q.Mesh(); var skin = go.AddComponent<MeshRenderer>(); skin.sharedMaterial = Mat(name.Split(' ')[0], (name.EndsWith("boss") ? red : warm) * (name.StartsWith("cap") ? 0.4f : 1)); skin.shadowCastingMode = name.StartsWith("floor") ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.TwoSided;
     }
     foreach (var r in m.rooms) foreach (var (x, y, nx, ny) in new[] { (r.cx, r.y - 1, 0, 1), (r.cx, r.y + r.h, 0, -1), (r.x - 1, r.cy, 1, 0), (r.x + r.w, r.cy, -1, 0) }) {
       if (m.Open(x, y) || r.kind == "crack" || (r != m.boss && !m.rest && rng.NextDouble() < 0.35)) continue;
