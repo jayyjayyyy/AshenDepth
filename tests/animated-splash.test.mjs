@@ -25,10 +25,11 @@ assert.equal(mp4.toString("ascii", 4, 8), "ftyp", "MP4 ftyp box");
 // Overlay: muted autoplay loop, inline, static poster/fallback art.
 for (const needle of [
   'id="animated-splash"',
-  'src="./animated-splash.mp4"',
+  'data-src="./animated-splash.mp4"',
   'poster="./icon-512.png"',
   'id="animated-splash-static"',
-  "autoplay muted loop playsinline",
+  "muted loop playsinline preload=\"none\"",
+  "video.src = video.dataset.src",
   'id="animated-splash-skip"',
 ]) assert.ok(index.includes(needle), `index.html missing ${needle}`);
 

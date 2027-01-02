@@ -17,7 +17,7 @@
     <canvas id="view"></canvas>
 
     <div id="hud" class="hidden">
-      <div class="stat-panel">
+      <div class="stat-panel" role="button" tabindex="0" aria-label="Open skills menu">
         <div class="who"><span id="hud-class"></span> <span class="lv">Lv <b id="hud-level">1</b></span><span id="hud-sp" class="sp hidden"></span></div>
         <div class="bar hp"><i class="lag" id="hud-hp-lag"></i><i id="hud-hp"></i><span id="hud-hp-t"></span></div>
         <div class="bar mp"><i id="hud-mp"></i><span id="hud-mp-t"></span></div>
@@ -30,7 +30,7 @@
       <div id="boss-bar" class="hidden"><div class="name" id="boss-name"></div><div class="bar boss"><i class="lag" id="boss-hp-lag"></i><i id="boss-hp"></i><em></em></div></div>
       <button id="btn-menu" class="round-btn" aria-label="Menu"><svg class="ui" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div id="map-backdrop" class="hidden"></div>
-      <canvas id="minimap" width="440" height="440" title="Tap to enlarge"></canvas>
+      <canvas id="minimap" width="440" height="440" role="button" tabindex="0" aria-label="Enlarge map" aria-expanded="false" title="Tap to enlarge"></canvas>
 
       <div id="stick-zone"></div>
       <div id="stick" class="hidden"><div id="stick-knob"></div></div>
@@ -40,7 +40,7 @@
         <button class="ability act" data-slot="1"></button>
         <button class="ability act" data-slot="2"></button>
         <button class="ability act legend none" data-legend="1" aria-label="Legendary skill"></button>
-        <button id="btn-attack" class="act" aria-label="Attack"></button>
+        <button id="btn-attack" class="act" data-key="J" aria-label="Attack"></button>
         <button id="btn-card" class="hidden" aria-label="Play card"><span class="ic"></span><span class="nm"></span><b></b></button>
         <button class="potion" data-potion="hp" aria-label="Health potion"></button>
         <button class="potion" data-potion="mp" aria-label="Mana potion"></button>
@@ -55,8 +55,8 @@
     <div id="screen"></div>
     <div id="animated-splash" role="status" aria-label="Loading Ashen Depths">
       <img id="animated-splash-static" src="./icon-512.png" alt="" />
-      <video id="animated-splash-video" src="./animated-splash.mp4" poster="./icon-512.png"
-             autoplay muted loop playsinline preload="auto" disablepictureinpicture></video>
+      <video id="animated-splash-video" data-src="./animated-splash.mp4" poster="./icon-512.png"
+             muted loop playsinline preload="none" disablepictureinpicture></video>
       <div id="animated-splash-loading">Loading…</div>
       <button id="animated-splash-skip" type="button">Skip</button>
     </div>
@@ -90,6 +90,7 @@
           try { video.pause(); } catch (e) {}
         } else {
           video.addEventListener("error", function () { el.classList.add("static-only"); }, true);
+          video.src = video.dataset.src;
           var p = video.play();
           if (p && p.catch) p.catch(function () { el.classList.add("static-only"); });
         }

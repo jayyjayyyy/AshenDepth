@@ -5,12 +5,6 @@ import { share } from "./dispose.js";
 
 function canvas(size) { const c = document.createElement("canvas"); c.width = c.height = size; return [c, c.getContext("2d")]; }
 
-function noise(ctx, size, amount, alpha) {
-  const img = ctx.getImageData(0, 0, size, size), d = img.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * amount; d[i] += n; d[i + 1] += n; d[i + 2] += n; d[i + 3] = alpha ?? d[i + 3]; }
-  ctx.putImageData(img, 0, 0);
-}
-
 function finish(c, srgb = true) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -172,11 +166,33 @@ function makeCap(size, seed) {
   return { map: finish(color), normalMap: finish(normalCanvas(size, height, 2.4), false) };
 }
 
+// The slab on top of a pillar: one pale block with a carved border and a raised diamond.
+function makeCapstone(size, seed) {
+  const rnd = rand32(seed), stone = { x: 2, y: 2, w: size - 4, h: size - 4, tone: 0.5 };
+  const { height } = stoneField(size, [stone], 6, rnd);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = Math.abs((x + 0.5) / size - 0.5), v = Math.abs((y + 0.5) / size - 0.5), i = y * size + x;
+    const square = Math.max(u, v), diamond = u + v;
+    if (Math.abs(square - 0.335) < 0.017) height[i] *= 0.3; // border groove
+    else if (square < 0.318) height[i] *= Math.abs(diamond - 0.235) < 0.016 ? 0.35 : diamond < 0.22 ? 1 : 0.8;
+  }
+  cracks(size, height, rnd, 2, size * 0.3);
+  const dirt = valueNoise(size, 4, rnd, 3), speck = valueNoise(size, 64, rnd, 1);
+  const color = colorCanvas(size, (i) => {
+    const grime = Math.max(0, dirt[i] - 0.5) * 1.1;
+    const r = (150 + (speck[i] - 0.5) * 36) * (0.5 + height[i] * 0.58) * (1 - grime);
+    return [r, r * 0.94, r * 0.89];
+  });
+  return { map: finish(color), normalMap: finish(normalCanvas(size, height, 2.4), false) };
+}
+
 let cache;
+let textureSharpness = 4;
 // Texture filtering: higher keeps the floor and walls sharp when seen at an angle.
 export function setTextureSharpness(n) {
-  const t = textures();
-  for (const k of ["floor", "wall", "cap"]) for (const tx of [t[k].map, t[k].normalMap]) if (tx && tx.anisotropy !== n) { tx.anisotropy = n; tx.needsUpdate = true; }
+  textureSharpness = n;
+  if (!cache) return; // Do not generate dungeon textures on the title screen.
+  for (const k of ["floor", "wall", "cap", "capstone"]) for (const tx of [cache[k].map, cache[k].normalMap]) if (tx && tx.anisotropy !== n) { tx.anisotropy = n; tx.needsUpdate = true; }
 }
 
 export function textures() {
@@ -184,6 +200,7 @@ export function textures() {
   const floor = makeFloor(512, 1337);
   const wall = makeWall(512, 4242);
   const cap = makeCap(256, 777);
+  const capstone = makeCapstone(128, 909);
 
   // Soft round shadow under characters.
   const [sc, s] = canvas(128);
@@ -201,6 +218,7 @@ export function textures() {
 
   const shadowMat = share(new THREE.MeshBasicMaterial({ map: shadow, transparent: true, depthWrite: false }));
   const shadowGeo = share(new THREE.PlaneGeometry(1, 1));
-  cache = { floor, wall, cap, shadow, glow, shadowMat, shadowGeo };
+  cache = { floor, wall, cap, capstone, shadow, glow, shadowMat, shadowGeo };
+  setTextureSharpness(textureSharpness);
   return cache;
 }

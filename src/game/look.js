@@ -10,7 +10,7 @@ export const NOISE = `
     return mix(mix(lkH(i), lkH(i + vec2(1, 0)), f.x), mix(lkH(i + vec2(0, 1)), lkH(i + vec2(1, 1)), f.x), f.y); }
 `;
 
-// Stone in world space, so no two tiles look alike. Floors get damp patches that catch the light;
+// Stone in world space, so no two tiles look alike. Floors get damp patches with a soft sheen;
 // walls are darkest where they meet the floor.
 export function weather(mat, kind) {
   mat.onBeforeCompile = (s) => {
@@ -26,9 +26,9 @@ export function weather(mat, kind) {
         float lkBig = lkN(lkP * 0.17) * 0.65 + lkN(lkP * 0.55 + 9.0) * 0.35;
         diffuseColor.rgb *= mix(vec3(0.66, 0.72, 0.84), vec3(1.2, 1.12, 1.0), smoothstep(0.25, 0.75, lkBig));
         ${kind === "wall" ? "diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.0, 1.5, vLook.y));" : ""}
-        ${kind === "floor" ? "float lkWet = smoothstep(0.54, 0.7, lkN(vLook.xz * 0.31 + 31.0) * 0.7 + lkN(vLook.xz * 1.3) * 0.3); diffuseColor.rgb *= 1.0 - lkWet * 0.42;" : ""}`)
+        ${kind === "floor" ? "float lkWet = smoothstep(0.54, 0.7, lkN(vLook.xz * 0.31 + 31.0) * 0.7 + lkN(vLook.xz * 1.3) * 0.3); diffuseColor.rgb *= 1.0 - lkWet * 0.28;" : ""}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-        ${kind === "floor" ? "roughnessFactor = mix(roughnessFactor, 0.3, lkWet);" : ""}`);
+        ${kind === "floor" ? "roughnessFactor = mix(roughnessFactor, 0.4, lkWet);" : ""}`);
   };
   mat.customProgramCacheKey = () => `weather-${kind}`;
   return mat;
@@ -46,7 +46,7 @@ export function rimLight(mat, who) {
       outgoingLight = outgoingLight * 1.2 + uRim * rimK * rimUp * (0.12 + diffuseColor.rgb * 1.5);
       #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => "rim";
+  mat.customProgramCacheKey = () => `rim-${who}`;
 }
 
 // ---------- fire ----------
@@ -76,7 +76,7 @@ export function flame(width, height, violet = false) {
         float n = lkN(vec2(vUv.x * 4.0 + vSeed, y * 3.2 - t * 1.6)) * 0.62 + lkN(vec2(vUv.x * 9.0, y * 7.0 - t * 2.7)) * 0.38;
         float body = 1.0 - abs(x) / (0.62 * (1.0 - y * 0.82) * smoothstep(-0.12, 0.16, y) + 0.001);
         float f = body + (n - 0.62) * (0.7 + y * 1.5) - y * 0.35;
-        float a = smoothstep(0.0, 0.28, f) * smoothstep(1.0, 0.7, y);
+        float a = smoothstep(0.0, 0.28, f) * (1.0 - smoothstep(0.7, 1.0, y));
         vec3 c = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.52, 0.09), smoothstep(0.08, 0.42, f));
         c = mix(c, vec3(1.0, 0.9, 0.55), smoothstep(0.45, 0.95, f));
         gl_FragColor = vec4(${violet ? "c.gbr" : "c"} * 2.1 * a, a);
@@ -117,7 +117,7 @@ export function motes(count = 130) {
         vec3 q = position + vec3(sin(uTime * 0.21 + seed * 40.0) * 1.4, uTime * (0.12 + seed * 0.25), cos(uTime * 0.17 + seed * 23.0) * 1.4);
         q = mod(q - uAt, uBox) + uAt - uBox * vec3(0.5, 0.0, 0.5);
         vHot = step(0.8, seed);
-        vA = (0.35 + 0.65 * sin(uTime * (0.7 + seed) + seed * 50.0)) * smoothstep(0.0, 0.8, q.y) * smoothstep(6.0, 3.5, q.y);
+        vA = (0.35 + 0.65 * sin(uTime * (0.7 + seed) + seed * 50.0)) * smoothstep(0.0, 0.8, q.y) * (1.0 - smoothstep(3.5, 6.0, q.y));
         vec4 mv = viewMatrix * vec4(q, 1.0);
         gl_PointSize = uPx * mix(26.0, 44.0, fract(seed * 7.0)) / -mv.z;
         gl_Position = projectionMatrix * mv;
@@ -141,10 +141,12 @@ export function grade(outputPass) {
   m.fragmentShader = `${m.fragmentShader.slice(0, end)}
     vec3 c = clamp(gl_FragColor.rgb, 0.0, 1.0);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
-    c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.1);
-    c += vec3(-0.004, 0.004, 0.02) * (1.0 - smoothstep(0.0, 0.4, l));
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
+    c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.07);
+    c += vec3(0.002, 0.006, 0.016) * (1.0 - smoothstep(0.0, 0.4, l));
+    float edge = smoothstep(0.28, 0.75, length(vUv - 0.5));
+    c *= 1.0 - 0.06 * edge;
     c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-    gl_FragColor.rgb = c;
+    gl_FragColor.rgb = clamp(c, 0.0, 1.0);
   }`;
 }

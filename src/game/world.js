@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import { FLOOR } from "../world/dungeon.js";
 import { makeRng } from "./rng.js";
+import { THEMES } from "./runmods.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { weather, torch, flame, lookTime } from "./look.js";
-import { dress } from "./props.js";
+import { dress, scatterProp, loadProp, capstoneGeometry, createPropBatches, rubbleGeometry, RUBBLE_KINDS } from "./props.js";
 import { buildWallDecor } from "./walldecor.js";
+import { groupStoneBox } from "./graphics.js";
+import { secretDoorFace } from "./secret-door.js";
 
 export const TILE = 2; // world units per tile
 
@@ -129,22 +132,28 @@ export class Level {
     return { x: dx / l, z: dz / l };
   }
 
+  // Tiles of a cracked-wall room, vault or sanctum chamber that is still shut. They stay off the minimap.
+  isHidden(i) {
+    const m = this.map, r = m.roomOf[i]; // -2 vault, -3 and -4 sanctum (see dungeon.js)
+    return (!this.crackOpen && !!m.hidden?.[i]) || (r === -2 && !m.secret.open) || (r === -3 && !m.sanctum.outer.open) || (r === -4 && !m.sanctum.inner.open);
+  }
+
   reveal(pos, radius = 6) {
     const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
-    // The secret vault stays off the minimap until its seal opens.
-    if (m.secret && !this.secretMask) this.secretMask = new Set(m.secret.tiles);
-    // Mythic Sanctum chambers stay hidden until their seals open.
-    const sc = m.sanctum;
-    if (sc && !this.sancA) { this.sancA = new Set(sc.outer.tiles); this.sancB = new Set(sc.inner.tiles); }
-    const hidden = (i) => (this.secretMask && !m.secret.open && this.secretMask.has(i)) || (sc && ((!sc.outer.open && this.sancA.has(i)) || (!sc.inner.open && this.sancB.has(i))));
+    const secret = m.secret?.open, outer = m.sanctum?.outer.open, inner = m.sanctum?.inner.open, crack = this.crackOpen;
+    const last = this.revealState;
+    // Exploration only changes on a tile boundary or when a hidden area opens.
+    if (last && last.map === m && last.tx === tx && last.ty === ty && last.radius === radius &&
+      last.secret === secret && last.outer === outer && last.inner === inner && last.crack === crack) return;
+    this.revealState = { map: m, tx, ty, radius, secret, outer, inner, crack };
     for (let y = ty - radius; y <= ty + radius; y++) for (let x = tx - radius; x <= tx + radius; x++) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
-      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x] && !hidden(y * m.w + x) && !(!this.crackOpen && m.hidden?.[y * m.w + x])) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
+      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x] && !this.isHidden(y * m.w + x)) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
     }
     const room = m.roomOf[ty * m.w + tx];
     if (room >= 0 && !m.rooms[room].seen) {
       const r = m.rooms[room]; r.seen = true;
-      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (!hidden(y * m.w + x)) this.seen[y * m.w + x] = 1;
+      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (!this.isHidden(y * m.w + x)) this.seen[y * m.w + x] = 1;
       this.seenCount = (this.seenCount || 0) + 1000;
     }
   }
@@ -178,19 +187,21 @@ export class Level {
     const inBoss = (x, y) => boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
 
     const isFloor = (x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h && m.tiles[y * m.w + x] === FLOOR;
-    const floorGeo = new THREE.BoxGeometry(TILE, 0.2, TILE);
+    // The camera is above the floor. Only its top face is visible.
+    const floorGeo = new THREE.PlaneGeometry(TILE, TILE).rotateX(-Math.PI / 2);
     const floorMat = weather(new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 }), "floor");
     if (hFloors.length) {
       const sm = new THREE.InstancedMesh(floorGeo, floorMat, hFloors.length);
       hFloors.forEach(([x, y], k) => {
-        dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1); dummy.updateMatrix(); sm.setMatrixAt(k, dummy.matrix);
+        dummy.position.set(x * TILE + 1, 0, y * TILE + 1); dummy.updateMatrix(); sm.setMatrixAt(k, dummy.matrix);
         const v = 0.85 + rng() * 0.15; col.setRGB(1.0 * v, 0.86 * v, 0.6 * v); sm.setColorAt(k, col);
       });
+      sm.receiveShadow = true;
       this.crackGroup.add(sm);
     }
     const floorMesh = new THREE.InstancedMesh(floorGeo, floorMat, floors.length);
     floors.forEach(([x, y], k) => {
-      dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1);
+      dummy.position.set(x * TILE + 1, 0, y * TILE + 1);
       dummy.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2); // 4 orientations so the slabs don't visibly repeat
       dummy.updateMatrix(); dummy.rotation.y = 0;
       floorMesh.setMatrixAt(k, dummy.matrix);
@@ -212,7 +223,10 @@ export class Level {
     // Walls: cut-stone faces, dark capstones on top (what the overhead camera mostly sees).
     const faceMat = weather(new THREE.MeshStandardMaterial({ map: tex.wall.map, normalMap: tex.wall.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92 }), "wall");
     const capMat = weather(new THREE.MeshStandardMaterial({ map: tex.cap.map, normalMap: tex.cap.normalMap, roughness: 0.95 }), "cap");
-    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], walls.length);
+    const theme = THEMES[m.theme];
+    if (theme) for (const mat of [floorMat, faceMat, capMat]) mat.color.setHex(theme.stone);
+    const wallGeo = groupStoneBox(new THREE.BoxGeometry(TILE, 3.2, TILE));
+    const wallMesh = new THREE.InstancedMesh(wallGeo, [faceMat, capMat], walls.length);
     walls.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix();
       wallMesh.setMatrixAt(k, dummy.matrix);
@@ -224,7 +238,7 @@ export class Level {
     wallMesh.castShadow = wallMesh.receiveShadow = true;
     this.group.add(wallMesh);
     if (hWalls.length) {
-      const hw = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], hWalls.length);
+      const hw = new THREE.InstancedMesh(wallGeo, [faceMat, capMat], hWalls.length);
       hWalls.forEach(([x, y], k) => {
         dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix(); hw.setMatrixAt(k, dummy.matrix);
         const v = 0.82 + rng() * 0.18; col.setRGB(v, 0.94 * v, 0.86 * v); hw.setColorAt(k, col);
@@ -248,8 +262,8 @@ export class Level {
       }
     }
     if (pillarSpots.length) {
-      const pillarGeo = new THREE.BoxGeometry(0.62, 3.25, 0.62);
-      const pillars = new THREE.InstancedMesh(pillarGeo, [faceMat, faceMat, capMat, capMat, faceMat, faceMat], pillarSpots.length);
+      const pillarGeo = groupStoneBox(new THREE.BoxGeometry(0.62, 3.25, 0.62));
+      const pillars = new THREE.InstancedMesh(pillarGeo, [faceMat, capMat], pillarSpots.length);
       const plinth = new THREE.InstancedMesh(new THREE.BoxGeometry(0.82, 0.35, 0.82), capMat, pillarSpots.length * 2);
       pillarSpots.forEach(([px, pz], k) => {
         dummy.position.set(px, 1.62, pz); dummy.updateMatrix(); pillars.setMatrixAt(k, dummy.matrix);
@@ -257,12 +271,37 @@ export class Level {
         dummy.position.set(px, 0.17, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2, dummy.matrix);
         dummy.position.set(px, 3.1, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2 + 1, dummy.matrix);
       });
-      pillars.castShadow = plinth.castShadow = true;
-      this.group.add(pillars, plinth);
-      this.pillars = { spots: pillarSpots, pillars, plinth };
+      // A carved slab finishes the top, which is the part the overhead camera sees.
+      const slabMat = weather(new THREE.MeshStandardMaterial({ map: tex.capstone.map, normalMap: tex.capstone.normalMap, roughness: 0.92 }), "cap");
+      const slabs = new THREE.InstancedMesh(capstoneGeometry(), slabMat, pillarSpots.length);
+      pillarSpots.forEach(([px, pz], k) => { dummy.position.set(px, 3.13, pz); dummy.updateMatrix(); slabs.setMatrixAt(k, dummy.matrix); });
+      pillars.castShadow = plinth.castShadow = slabs.castShadow = slabs.receiveShadow = true;
+      this.group.add(pillars, plinth, slabs);
+      const state = this.pillars = { spots: pillarSpots, pillars, plinth, cleared: new Set(), modelSlots: pillarSpots.map((_, k) => [{ batch: slabs, index: k }]) };
+      loadProp("carved_pillar").then((src) => {
+        if (!src) return;
+        const batches = createPropBatches(src, pillarSpots.map(([x, z]) => ({ x, z })), false, true);
+        if (!batches.length) return;
+        const none = new THREE.Matrix4().makeScale(0, 0, 0);
+        // The model's texture is almost black. Lift it to warm stone so the shafts match the walls and slabs.
+        const lit = new Map();
+        for (const batch of batches) {
+          if (!lit.has(batch.material)) {
+            const m = batch.material.clone(); m.color.setRGB(3.4, 2.9, 2.5); lit.set(batch.material, m);
+          }
+          batch.material = lit.get(batch.material);
+          batch.castShadow = true;
+          batch.propSpotIndices.forEach((spot, index) => {
+            (state.modelSlots[spot] ||= []).push({ batch, index });
+            if (state.cleared.has(spot)) batch.setMatrixAt(index, none);
+          });
+          batch.instanceMatrix.needsUpdate = true; this.group.add(batch);
+        }
+        pillars.visible = plinth.visible = false;
+      });
     }
 
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
+    const boneMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
     // Torches on room walls.
     for (const r of m.rooms) {
       if (r.kind === "secret") continue;
@@ -279,14 +318,21 @@ export class Level {
     }
 
     // Rubble and bones for texture.
-    const rubbleGeo = new THREE.DodecahedronGeometry(0.25, 0);
+    const boneGeo = new THREE.DodecahedronGeometry(0.25, 0), heaps = Array.from({ length: RUBBLE_KINDS }, () => []), boneSpots = [], boneFallback = [];
     for (let k = 0; k < floors.length / 25; k++) {
       const [x, y] = floors[Math.floor(rng() * floors.length)];
-      const r = new THREE.Mesh(rubbleGeo, rubbleMat);
-      r.position.set(x * TILE + 0.3 + rng() * 1.4, 0.05, y * TILE + 0.3 + rng() * 1.4);
-      r.scale.setScalar(0.5 + rng()); r.rotation.set(rng() * 3, rng() * 3, 0);
-      this.group.add(r);
+      const px = x * TILE + 0.3 + rng() * 1.4, pz = y * TILE + 0.3 + rng() * 1.4, size = 0.5 + rng(), tip = rng() * 3, turn = rng() * 3;
+      const spot = { x: px, z: pz, r: turn, s: size * 0.65 };
+      if (k % 5) { heaps[k % RUBBLE_KINDS].push(spot); continue; }
+      const r = new THREE.Mesh(boneGeo, boneMat); // stands in until the bones load
+      r.position.set(px, 0.05, pz); r.scale.setScalar(size); r.rotation.set(tip, turn, 0);
+      this.group.add(r); boneSpots.push(spot); boneFallback.push(r);
     }
+    const heapMat = new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, vertexColors: true, roughness: 0.95 });
+    heaps.forEach((spots, kind) => {
+      if (spots.length) for (const b of createPropBatches(new THREE.Mesh(rubbleGeometry(kind), heapMat), spots)) this.group.add(b);
+    });
+    scatterProp(this.group, "bone_scatter", boneSpots, boneFallback);
 
     // Moss, ivy, hanging strands, damp streaks, mushrooms and cobwebs on the walls.
     let density = 1;
@@ -303,6 +349,10 @@ export class Level {
     const P = this.pillars, k = P ? P.spots.findIndex(([px, pz]) => Math.hypot(px - x, pz - z) < 1.3) : -1;
     if (k < 0) return;
     const none = new THREE.Matrix4().makeScale(0, 0, 0);
+    P.cleared.add(k);
+    for (const { batch, index } of P.modelSlots[k] || []) {
+      batch.setMatrixAt(index, none); batch.instanceMatrix.needsUpdate = true;
+    }
     P.pillars.setMatrixAt(k, none); P.plinth.setMatrixAt(k * 2, none); P.plinth.setMatrixAt(k * 2 + 1, none);
     P.pillars.instanceMatrix.needsUpdate = P.plinth.instanceMatrix.needsUpdate = true;
   }
@@ -346,7 +396,6 @@ export class Level {
   // A slightly paler, glowing-cracked wall over the plug tiles. Blocks movement until broken.
   buildCrack(faceMat, capMat) {
     const s = this.map.crack, g = new THREE.Group();
-    const crackMat = new THREE.MeshStandardMaterial({ color: 0xff8a3a, emissive: 0xff5a10, emissiveIntensity: 1.6 });
     const tint = (m) => { const c = weather(m.clone(), m === capMat ? "cap" : "wall"); c.color = new THREE.Color(0xb8a898); return c; };
     const fm = tint(faceMat), cm = tint(capMat);
     for (const t of s.plug) {
@@ -358,18 +407,15 @@ export class Level {
     // Zigzag cracks on the face that points into the neighbour room, and across the top.
     const mid = this.tileCenter(s.plug[1].x, s.plug[1].y);
     const nx = -s.dir.x, nz = -s.dir.y; // outward normal (toward the room you're standing in)
-    const side = { x: nz, z: nx };
-    for (let k = 0; k < 7; k++) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.75, 0.09), crackMat);
-      const along = (k - 3) * 0.55;
-      seg.position.set(mid.x + nx * (TILE / 2 + 0.02) + side.x * along, 0.5 + (k % 3) * 0.75, mid.z + nz * (TILE / 2 + 0.02) + side.z * along);
-      seg.rotation.set(side.z * (k % 2 ? 0.6 : -0.6), 0, side.x * (k % 2 ? 0.6 : -0.6));
-      g.add(seg);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.9), crackMat);
-      top.position.set(mid.x + side.x * along * 1.6, 3.22, mid.z + side.z * along * 1.6);
-      top.rotation.y = k * 0.9;
-      g.add(top);
-    }
+    const fissures = secretDoorFace({ width: TILE * 3, color: 0xff8a3a, kind: "crack" });
+    fissures.position.set(mid.x + nx * (TILE / 2 + 0.015), 1.6, mid.z + nz * (TILE / 2 + 0.015));
+    fissures.rotation.y = Math.atan2(nx, nz);
+    g.add(fissures);
+    // The same cracks run across the top: with the wall below the room, the camera sees nothing else of it.
+    const top = new THREE.Group(), across = secretDoorFace({ width: TILE * 3, height: TILE, color: 0xff8a3a, kind: "crack", glow: 5 });
+    across.rotation.x = -Math.PI / 2; top.add(across);
+    top.position.set(mid.x, 3.23, mid.z); top.rotation.y = Math.atan2(nx, nz);
+    g.add(top);
     const light = new THREE.PointLight(0xff7a2a, 6, 7, 1.8);
     light.position.set(mid.x + nx * 1.6, 1.4, mid.z + nz * 1.6); g.add(light);
     this.group.add(g);

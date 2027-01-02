@@ -8,11 +8,12 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossDepth } from "../data/enemies.js";
+import { MERCHANT_DEMON, merchantDemonLevel, merchantDemonRewards } from "../data/merchant-demon.js";
 import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
-import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, legendarySkill, normalizeCharacter } from "./progression.js";
+import { computeStats, gainXp, abilityPower, xpToNext, newRunStats, migrateLegendarySlot, normalizeCharacter } from "./progression.js";
 import { newStreak, streakKill, resetStreak } from "./streak.js";
 import { SHRINES, SHRINE_ORDER, OFFERINGS, shrineDef } from "../data/shrines.js";
 import { ELITE_AFFIXES, ELITE_IDS, ELITE_STATS, eliteChance } from "../data/elites.js";
@@ -24,7 +25,7 @@ import { music } from "./music.js";
 import { ascensionMods, clearAscension, ASCENSION_GOAL } from "../data/ascension.js";
 import { recordKill, recordBest } from "../data/codex.js";
 import { saveGame, saveFloor, clearFloorSave, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
-import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
+import { trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { dress } from "./props.js";
 import { Avatar, setMetalEnv, applyMetalEnv, ensureModels, keysForFloor } from "./models.js";
@@ -32,12 +33,16 @@ import { Fx } from "./fx.js";
 import { ELEMENTS, SPELLS, castPoint } from "./magic.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
+import { GRAPHICS, renderPixelRatio, ResolutionGovernor, nearestXZ } from "./graphics.js";
+import { emitClassCast, flightGlyph, updateFlightGlyph } from "./class-vfx.js";
+import { enemyFlightVisual, updateEnemyFlight, enemyImpactVisual, enemySlamVisual, enemySpellBurst } from "./enemy-vfx.js";
+import { arrowStyle, arrowVisual, arrowRain } from "./arrow.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX, clipFor } from "./sfx.js";
-import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
+import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily, RUSH, THEMES, rollTheme, RUN_RULES } from "./runmods.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -46,7 +51,7 @@ const BAG_SIZE = 30;
 // Summoned helpers: speed, damage (x player attack), look.
 // ranged: shoots from this distance. taunt: enemies this close attack it instead of you.
 // heal: heals you this share of max health every 3 seconds.
-const ALLIES = {
+export const ALLIES = {
   // Jester's Mirror Image card: stands still and pulls enemies onto itself.
   decoy: { speed: 0, dmg: 0, height: 1.85, color: 0xff6ad5, hpPct: 0.6, taunt: 9, model: "player_jester" },
   // Ranger wolves stay until they die (no timer) and follow you to the next floor.
@@ -54,6 +59,9 @@ const ALLIES = {
   // Archer's Sentry: a phantom archer that stands still and shoots.
   sentry: { speed: 0, dmg: 0.3, height: 1.85, color: 0xf2e3b5, hpPct: 0.45, ranged: 11, shootCd: 0.55, model: "player_archer" },
   ghoul: { speed: 6, dmg: 0.32, height: 1.6, color: 0x6ad8ff, hpPct: 0.25 },
+  // Necromancer. cap: most of this kind out at once; raising more replaces the old ones.
+  skeleton: { speed: 5.6, dmg: 0.42, height: 1.7, color: 0x5aff9a, hpPct: 0.35, tint: "risen", cap: 4 },
+  bonetitan: { speed: 4.6, dmg: 1.5, height: 3, r: 0.8, color: 0x5aff9a, hpPct: 1.8, taunt: 8, atkCd: 1.1, cleave: { n: 3, radius: 3 }, model: "skeleton", tint: "risen", cap: 1 },
   // From the Summon item trait (armor and accessories).
   bonehound: { speed: 7.5, dmg: 0.28, height: 1.1, color: 0xe8dcc0, hpPct: 0.4 },
   emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1, el: "fire" },
@@ -109,20 +117,21 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x07080c);
-    this.scene.fog = new THREE.Fog(0x07080c, 18, 38);
+    this.scene.background = new THREE.Color(0x0b0e16);
+    this.scene.fog = new THREE.Fog(0x0b0e16, 18, 38);
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
     this.camOffset = new THREE.Vector3(0, 14, 9.5);
 
     // Cold light from above and behind, warm light from fire: that contrast lifts people off the floor.
-    this.scene.add(new THREE.HemisphereLight(0x8ea2c8, 0x1a1310, 0.7));
-    const moon = new THREE.DirectionalLight(0x9db6f0, 0.7); moon.position.set(-5, 14, -11); this.scene.add(moon);
-    this.playerLight = new THREE.PointLight(0xffc797, 30, 20, 1.4); this.scene.add(this.playerLight);
+    this.scene.add(new THREE.HemisphereLight(0xa8bce3, 0x493027, 0.85));
+    const moon = new THREE.DirectionalLight(0x9db6f0, 0.85); moon.position.set(-5, 14, -11); this.scene.add(moon);
+    this.playerLight = new THREE.PointLight(0xffc797, 38, 20, 1.4); this.scene.add(this.playerLight);
     // Ultra: the light you carry casts real shadows from you, enemies, walls and pillars.
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.playerLight.shadow.mapSize.set(1024, 1024);
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.playerLight.shadow.mapSize.set(GRAPHICS.ultra.shadow, GRAPHICS.ultra.shadow);
     this.playerLight.shadow.camera.near = 0.3; this.playerLight.shadow.camera.far = 20;
     this.playerLight.shadow.bias = -0.004; this.playerLight.shadow.normalBias = 0.03;
     // The 4 nearest torches light the room (8 on Ultra; the extra 4 are only in the scene on Ultra).
@@ -132,13 +141,15 @@ export class Game {
     // Glow (bloom) on fire, magic, eyes and projectiles. Turned off on the Low graphics setting.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 0.82);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.48, 0.45, 0.95);
     this.composer.addPass(this.bloom);
     const out = new OutputPass();
     grade(out);
     this.composer.addPass(out);
     this.motes = motes(); this.scene.add(this.motes);
     this.quality = loadQuality();
+    this.qualityChosen = savedQuality() !== null; // picked in the menu, now or last time
+    this.governor = new ResolutionGovernor();
     this.applyQuality();
 
     this.fx = new Fx(this.scene);
@@ -146,7 +157,7 @@ export class Game {
     this.input = { x: 0, z: 0, attack: false };
     this.paused = true;
     this.time = 0;
-    this.clock = new THREE.Clock();
+    this.lastFrameAt = performance.now();
     this.resize();
     this.bindViewport();
     this.bindContextLoss();
@@ -193,6 +204,7 @@ export class Game {
 
   restoreAfterContextLoss() {
     this.contextLost = false;
+    this.envMap = null; // its picture was lost with the context: applyQuality draws it again
     try {
       this.applyQuality();
       this.resize();
@@ -201,9 +213,14 @@ export class Game {
     if (this.char && !this.player?.dead && !this.wasPausedBeforeLoss) this.paused = false;
   }
 
-  setQuality(q) {
+  setQuality(q, { persist = true } = {}) {
+    if (!Object.hasOwn(GRAPHICS, q)) return;
     this.quality = q;
-    try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
+    this.governor?.reset();
+    if (persist) {
+      this.qualityChosen = true;
+      try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
+    }
     this.applyQuality();
     this.resize();
   }
@@ -214,6 +231,7 @@ export class Game {
     if (this.fx) this.fx.magic.scale = this.quality === "low" ? 0.45 : 1;
     if (this.renderer.shadowMap.enabled !== ultra) {
       this.renderer.shadowMap.enabled = ultra;
+      this.renderer.shadowMap.needsUpdate = true;
       // Materials compiled without shadows need rebuilding to pick them up (and the other way round).
       this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     }
@@ -231,10 +249,10 @@ export class Game {
     this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) applyMetalEnv(m); });
     // Anti-aliasing: the glow pass draws off-screen, so smooth edges have to be turned on there.
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      const n = ultra ? 4 : 0;
+      const n = ultra ? Math.min(2, this.renderer.capabilities.maxSamples || 0) : 0;
       if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
     }
-    setTextureSharpness(ultra ? this.renderer.capabilities.getMaxAnisotropy() : 4);
+    setTextureSharpness(ultra ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 4);
   }
 
   resize() {
@@ -244,19 +262,24 @@ export class Game {
     const h = Math.max(1, Math.round(vv?.height || window.innerHeight));
     document.documentElement.style.setProperty("--vvw", `${w}px`);
     document.documentElement.style.setProperty("--vvh", `${h}px`);
-    const high = this.quality !== "low", ultra = this.quality === "ultra";
-    // Follow the screen's pixel ratio, capped so a DPR-3 phone does not draw the
-    // whole dungeon at 3×. Slash ribbons and sparks stay smooth with soft textures
-    // at this resolution rather than by lifting the cap.
-    const pr = Math.min(window.devicePixelRatio || 1, ultra ? 2.5 : high ? 1.75 : 1);
-    this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
-    // Bloom works at half resolution; it's a soft glow, so that's plenty and much cheaper on phones.
-    // (Ultra runs it at full resolution.)
-    const bk = ultra ? 1 : 2;
-    this.bloom.resolution.set(Math.round((w * pr) / bk), Math.round((h * pr) / bk));
+    const pr = renderPixelRatio(w, h, window.devicePixelRatio, this.quality, this.governor.scale);
+    const sizeKey = [w, h, pr, this.quality].join("/");
+    if (this.sizeKey !== sizeKey) {
+      this.sizeKey = sizeKey;
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(w, h, false);
+      if (this.quality === "low") {
+        // Release full-size postprocessing buffers on devices that use direct rendering.
+        this.composer.setPixelRatio(1);
+        this.composer.setSize(1, 1);
+      } else {
+        this.composer.setPixelRatio(pr);
+        this.composer.setSize(w, h);
+        // setSize updates the actual bloom render targets and blur uniforms.
+        const b = GRAPHICS[this.quality].bloom;
+        this.bloom.setSize(Math.max(1, Math.round(w * pr * b)), Math.max(1, Math.round(h * pr * b)));
+      }
+    }
     this.camera.aspect = w / h;
     // Portrait screens see less sideways, so pull the camera back a bit.
     const k = w < h ? 1.5 : 1;
@@ -282,8 +305,9 @@ export class Game {
     if (this.player) this.player.hand = [];
     // Daily dungeon: everyone gets the same seed today. Otherwise a fresh random one.
     this.daily = char.daily || null;
-    if (this.daily && char.floor === 1 && !char.dailyCounted) { char.dailyCounted = true; this.track("dailyRuns"); }
-    this.runSeed = this.daily ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
+    if (this.daily && this.daily !== RUSH && char.floor === 1 && !char.dailyCounted) { char.dailyCounted = true; this.track("dailyRuns"); }
+    this.rush = this.daily === RUSH;
+    this.runSeed = this.daily && !this.rush ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
     this.shadyNext = false;
     this.lastFloor = undefined;
     this.newRun = true; // nothing (like wolves) carries over from a previous run
@@ -300,12 +324,13 @@ export class Game {
     this.floor = n;
     ensureModels(keysForFloor(n, this.char.classId, this.char.equipment)).catch(() => {});
     if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); this.sanctumFloors = sanctumFloors(this.runSeed); }
-    const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
+    const map = generateFloor(n, this.runSeed + n * 1013, this.rush ? {} : { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
+    this.theme = map.theme = this.rush ? null : rollTheme(this.runSeed, n, map.rest);
     this.map = map;
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
-    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false;
+    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false; this.relicDue = false;
     resetStreak(this.streak); // Ember Streak does not carry between floors
     this.shrine = null; this.trial = null; this.lore = null;
     music.setMood("calm");
@@ -314,7 +339,7 @@ export class Game {
     // Floor curse (none on floor 1 or rest floors) and the ash meter.
     this.curse = rollCurse(this.runSeed, n, map.rest);
     this.curseDef = CURSES[this.curse] || {};
-    this.ash = map.rest ? null : { t: 0, limit: ashLimit(map.rooms.length), warned: false, hunters: 0 };
+    this.ash = map.rest || this.rush ? null : { t: 0, limit: ashLimit(map.rooms.length), warned: false, hunters: 0 };
     this.restedHere = false;
     this.applyDark(!!this.curseDef.dark);
     // A kindling burns out when you reach the next bonfire.
@@ -335,36 +360,47 @@ export class Game {
       p.pos.copy(this.level.tileCenter(s.spawn.x, s.spawn.y));
       this.level.addBonfire(this.level.tileCenter(s.bonfire.x, s.bonfire.y));
       this.level.addTeleporter(this.level.tileCenter(s.teleporter.x, s.teleporter.y), true);
-      const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
-      const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
-      const stock = traderStock(this.rng, n, this.char.classId);
-      for (const it of stock) it.price = Math.round(it.price * this.asc.tradePrice);
-      this.trader = { pos: tpos, avatar: av, stock };
-      this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
+      // Once the floor 5 merchant is slain as the demon he stays dead for this run, so he can't be farmed for mythics.
+      const slain = n === 5 && this.char.run?.demonSlain;
+      if (!slain) {
+        const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
+        const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
+        const stock = traderStock(this.rng, n, this.char.classId);
+        for (const it of stock) it.price = Math.round(it.price * this.asc.tradePrice);
+        this.trader = { pos: tpos, avatar: av, stock, kind: "trader", r: 0.75 };
+      }
+      this.ui.banner(`Floor ${n} · Rest Area`, slain ? "Rest at the bonfire to save. The merchant is gone." : "Rest at the bonfire to save. The trader buys and sells.");
     } else {
-      p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
+      // Boss Rush: you start in the boss's doorway.
+      const from = this.rush ? map.gates[map.gates.length >> 1] : { x: map.start.cx, y: map.start.cy };
+      p.pos.copy(this.level.tileCenter(from.x, from.y));
       this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
-      this.spawnFloorEnemies();
-      this.placeLostEmbers();
-      // Traps, hazards and a puzzle room or two (more, and nastier, the deeper you go).
-      this.hazards = new Hazards(this);
-      this.hazards.build(map, n, this.runSeed + n * 389 + 11);
-      // Secret vault (some floors): a sealed wall, three dials and three clue tablets.
-      if (map.secret) {
-        this.secret = new SecretVault(this, map);
-        this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
+      if (this.rush) this.prepareRushFloor();
+      else {
+        this.spawnFloorEnemies();
+        this.placeLostEmbers();
+        // Traps, hazards and a puzzle room or two (more, and nastier, the deeper you go).
+        this.hazards = new Hazards(this);
+        this.hazards.build(map, n, this.runSeed + n * 389 + 11);
+        // Secret vault (some floors): a sealed wall, three dials and three clue tablets.
+        if (map.secret) {
+          this.secret = new SecretVault(this, map);
+          this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
+        }
+        // Mythic Sanctum (one floor in every 10-20 past floor 5): two sealed chambers, a Mythic at the end.
+        if (map.sanctum) {
+          this.sanctum = new Sanctum(this, map);
+          this.later(4.5, () => this.ui.toast("Mythic power pulses somewhere on this floor. Find the sealed wall marked with four gems.", "#ff6a8e"));
+        }
+        this.setupShrine();
+        this.setupTrial();
+        this.placeLore();
       }
-      // Mythic Sanctum (one floor in every 10-20 past floor 5): two sealed chambers, a Mythic at the end.
-      if (map.sanctum) {
-        this.sanctum = new Sanctum(this, map);
-        this.later(4.5, () => this.ui.toast("Mythic power pulses somewhere on this floor. Find the sealed wall marked with four gems.", "#ff6a8e"));
-      }
-      this.setupShrine();
-      this.setupTrial();
-      this.placeLore();
       const deeper = n > 1 && (n - 1) % 5 === 0;
       const C = CURSES[this.curse];
-      this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
+      const T = THEMES[this.theme];
+      if (T) this.later(4.2, () => this.ui.banner(`${T.icon} ${T.name}`, T.desc));
+      this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, this.rush ? "Boss Rush: step inside when you're ready." : C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
       // Skipped the last bonfire? The Ashmonger is waiting somewhere on this floor.
       if (this.shadyNext) { this.shadyNext = false; this.placeShady(); }
     }
@@ -413,6 +449,22 @@ export class Game {
     this.level = null;
   }
 
+  // Asleep until the doors lock.
+  spawnFloorBoss() {
+    const b = this.map.bossRoom, i = (this.floor - 1 - Math.floor(this.floor / 5)) % BOSS_ORDER.length;
+    this.boss = this.spawnBossLike("boss", BOSS_ORDER[i], this.level.tileCenter(b.cx, b.cy));
+  }
+
+  // Boss Rush: only the boss, plus the level and a piece of the gear the skipped floor would have given you.
+  prepareRushFloor() {
+    const ch = this.char;
+    this.spawnFloorBoss();
+    let up = 0;
+    while (ch.level < this.floor) up += gainXp(ch, Math.max(1, xpToNext(ch.level) - ch.xp), this.floor);
+    if (up) this.later(2.6, () => this.levelUp(up));
+    this.dropItem(this.player.pos.clone(), null, makeLoot(Math.random, this.floor, "mini", undefined, ch.classId));
+  }
+
   spawnFloorEnemies() {
     const map = this.map, rng = this.rng, n = this.floor;
     const spotIn = (r, margin = 1) => this.level.tileCenter(randInt(rng, r.x + margin, r.x + r.w - 1 - margin), randInt(rng, r.y + margin, r.y + r.h - 1 - margin));
@@ -436,9 +488,7 @@ export class Game {
     const miniId = pick(rng, Object.keys(MINIBOSSES));
     this.spawnBossLike("mini", miniId, this.level.tileCenter(map.miniRoom.cx, map.miniRoom.cy));
     for (let i = 0; i < 2 + this.asc.extraGuards; i++) this.spawnMob(MINIBOSSES[miniId].base, spotIn(map.miniRoom));
-    // Floor boss, asleep until the doors lock.
-    const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
-    this.boss = this.spawnBossLike("boss", BOSS_ORDER[bossIdx], this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy));
+    this.spawnFloorBoss();
     // Golden enemy (drops gear or skill points): 50% chance somewhere on the floor.
     // It's announced and always shown on the map so it can be hunted down.
     if (rng() < 0.5 && normal.length) {
@@ -486,7 +536,8 @@ export class Game {
 
   // opts (secret vault guardian): def (stats to use instead), hpMul, secret, name.
   spawnBossLike(kind, id, pos, opts = {}) {
-    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), s = scaleFor(this.floor), D = difficulty(this.char.difficulty), A = this.asc;
+    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), scaleFloor = opts.scaleFloor ?? this.floor;
+    const s = scaleFor(scaleFloor), D = difficulty(this.char.difficulty), A = this.asc;
     const e = {
       kind, type: id, def: d, name: opts.name || d.name, secret: !!opts.secret, hp: d.hp * s.hp * (opts.hpMul || 1) * D.enemyHp * A.enemyHp * (kind === "boss" ? A.bossHp : 1), atk: d.atk * s.atk * D.enemyAtk * A.enemyAtk, defn: d.def, speed: d.speed, r: d.radius,
       xp: Math.round(d.xp * s.xp * D.reward), gold: d.gold.map((g) => Math.round(g * s.gold * D.reward)),
@@ -496,7 +547,7 @@ export class Game {
     this.applyCurseTo(e);
     // Floor bosses: a bit harder every floor down.
     if (kind === "boss" && !opts.secret) {
-      const D = bossDepth(this.floor);
+      const D = bossDepth(scaleFloor);
       e.hp *= D.hp; e.atk *= D.atk; e.paceMul = D.pace; e.enrageAt = D.enrageAt;
     }
     e.maxHp = e.hp;
@@ -533,7 +584,10 @@ export class Game {
   }
 
   drawFrame() {
-    const real = Math.min(this.clock.getDelta(), 0.05);
+    const now = performance.now();
+    const frameDelta = (now - this.lastFrameAt) / 1000;
+    this.lastFrameAt = now;
+    const real = Math.min(frameDelta, 0.05);
     // Hit-stop: the world holds for a few frames so the blow reads. The camera still shakes.
     let dt = real;
     if (this.hitStop > 0) {
@@ -546,14 +600,22 @@ export class Game {
     this.frameNo = (this.frameNo || 0) + 1;
     if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
-    this.watchFrameRate(real);
+    this.watchFrameRate(frameDelta);
     if (this.level) this.updateCamera(dt, real);
     // Behind a menu nothing moves, so after two pictures the last one stays up. Saves battery.
     this.stillFrames = this.paused ? (this.stillFrames || 0) + 1 : 0;
+    // A point shadow needs six views. Keep its refresh rate near 30 Hz on fast displays.
+    if (this.quality === "ultra") {
+      this.shadowTime = (this.shadowTime || 0) + real;
+      if (this.shadowTime >= 1 / 30) {
+        this.shadowTime %= 1 / 30;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     if (this.stillFrames > 2) { /* nothing new to draw */ }
     else if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
-    if (this.level) this.ui.frame(this, dt);
+    if (this.level && !this.paused) this.ui.frame(this, dt);
   }
 
   get stats() {
@@ -567,25 +629,25 @@ export class Game {
   queueBasic() { this.basicBuffer = 0.25; }
   queueAbility(id) { if (!this.useAbility(id)) { const left = this.player?.cds[id] || 0; if (left > 0 && left < 0.35) { this.abilityBuffer = { id, t: 0.35 }; return true; } return false; } return true; }
 
-  // If the graphics can't keep up on this phone, step down, Ultra to High to Low (and say so).
-  // Going back up in the menu afterwards is respected.
+  // Reduce render resolution first. Only change the quality tier after sustained pressure.
+  // A tier the player picked in the menu is never changed; only the resolution moves.
   watchFrameRate(dt) {
-    if (this.quality === "low" || this.paused || !this.level || (this.autoLowered && this.autoLowered !== this.quality)) { this.slowFrames = 0; this.frameSamples = 0; return; }
-    this.frameSamples = (this.frameSamples || 0) + 1;
-    this.slowFrames = (this.slowFrames || 0) + (dt > 1 / 40 ? 1 : 0);
-    if (this.frameSamples >= 240) {
-      if (this.slowFrames > 150 && this.time > 6) {
-        const down = this.quality === "ultra" ? "high" : "low";
-        this.autoLowered = down;
-        this.setQuality(down);
-        this.ui.toast(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Character)`);
-      }
-      this.frameSamples = 0; this.slowFrames = 0;
+    if (this.paused || !this.level || this.time < 6) { this.governor.clearSamples(); return; }
+    const change = this.governor.sample(dt);
+    if (change?.scale) this.resize();
+    if (change?.lowerQuality && !this.qualityChosen && this.quality !== "low") {
+      const down = this.quality === "ultra" ? "high" : "low";
+      this.setQuality(down, { persist: false });
+      this.ui.toast?.(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Settings)`);
     }
   }
 
   // Ascension rules for the current run.
-  get asc() { return ascensionMods(this.char?.ascension || 0); }
+  get asc() {
+    const out = ascensionMods(this.char?.ascension || 0);
+    for (const id of this.char?.rules || []) for (const [k, v] of Object.entries(RUN_RULES[id]?.foes || {})) out[k] *= v;
+    return out;
+  }
 
   update(dt) {
     this.time += dt;
@@ -603,6 +665,7 @@ export class Game {
       p.buffs = p.buffs.filter((b) => (b.t -= dt) > 0);
       p.invuln = Math.max(0, p.invuln - dt);
       p.slowT = Math.max(0, (p.slowT || 0) - dt);
+      p.frozenT = Math.max(0, (p.frozenT || 0) - dt);
       p.potionCd = Math.max(0, (p.potionCd || 0) - dt);
       p.hurtT += dt;
       p.foolsLuck = Math.max(0, p.foolsLuck - dt);
@@ -629,7 +692,7 @@ export class Game {
         if (d.t <= 0) { p.dash = null; p.avatar.motion.land(0.7); } // knees soak up the end of a dash
         moving = true;
       } else {
-        const len = Math.hypot(this.input.x, this.input.z);
+        const len = p.frozenT > 0 ? 0 : Math.hypot(this.input.x, this.input.z);
         if (len > 0.12) {
           const k = Math.min(1, (len - 0.12) / 0.6 + 0.35); // full speed at ~70% tilt
           const dx = this.input.x / len, dz = this.input.z / len;
@@ -715,8 +778,9 @@ export class Game {
     this.motes.material.uniforms.uAt.value.set(p.x, 0, p.z); this.motes.material.uniforms.uPx.value = this.renderer.getPixelRatio();
     // Point the torch lights at the nearest torches: 4 normally, all 8 on Ultra (the extra 4 are only in the scene there).
     const nLights = this.quality === "ultra" ? 8 : 4;
-    if ((this.lightTick = (this.lightTick || 0) + 1) % 15 === 0 || !this.torchSorted || this.torchSorted.n !== nLights) {
-      this.torchSorted = [...this.level.torches].sort((a, b) => dist2(a, p) - dist2(b, p)).slice(0, nLights);
+    if ((this.lightTick = (this.lightTick || 0) + 1) % 15 === 0 || this.torchLevel !== this.level || !this.torchSorted || this.torchSorted.n !== nLights) {
+      this.torchLevel = this.level;
+      this.torchSorted = nearestXZ(this.level.torches, p, nLights);
       this.torchSorted.n = nLights;
     }
     this.torchLights.forEach((l, i) => {
@@ -772,12 +836,14 @@ export class Game {
     // Lock the target floor at the first tap and ignore taps until it has loaded.
     // (Ported from rom PR #34, where this fix landed in the wrong repo.)
     if (this.descending) return;
+    if (this.relicDue) { this.offerRelic(); return; } // quicker than the boss's relic: pick it first
     this.descending = true;
     // Walked past the bonfire without resting: the Ashmonger notices.
     if (this.map.rest && !this.restedHere) this.shadyNext = true;
     const next = this.floor + 1;
     this.ui.fade(() => {
-      try { this.enterFloor(next); } finally { this.descending = false; }
+      this.descending = false;
+      if (this.char && !this.player.dead) this.enterFloor(next); // you can still die, or quit, while it fades
     });
   }
 
@@ -836,6 +902,8 @@ export class Game {
   // steps around them visible even in the dark, with everything beyond fading to black.
   applyDark(on) {
     this.dark = on;
+    const air = THEMES[this.theme]?.fog ?? 0x0b0e16;
+    this.scene.fog.color.setHex(air); this.scene.background.setHex(air);
     const d = this.camOffset.length();
     this.scene.fog.near = on ? d - 2 : d + 1;
     this.scene.fog.far = on ? d + 8 : d + 21;
@@ -1014,7 +1082,8 @@ export class Game {
 
   // After a floor boss: choose 1 of 3 relics. With every relic owned, take embers instead.
   offerRelic() {
-    if (!this.player || this.player.dead) return;
+    if (!this.relicDue || !this.player || this.player.dead) return;
+    this.relicDue = false;
     const choices = relicChoices(this.char.relics);
     if (!choices.length) { const a = Math.round(60 * scaleFor(this.floor).gold); this.char.embers += a; this.ui.banner("Every relic found", `+${a} ✹ instead`); return; }
     this.ui.openRelicPick?.(this, choices);
@@ -1086,17 +1155,32 @@ export class Game {
     }
   }
 
-  // Hitting the trader three times turns him into a secret boss.
-  pokeTrader() {
-    const t = this.trader, p = this.player;
-    if (!t || this.bossLocked) return;
-    const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz);
-    if (d > 3.5 || (dx * p.face.x + dz * p.face.z) / (d || 1) < 0.5) return;
+  // Two warnings, then true on the third hit. He forgets after six quiet seconds.
+  provokeTrader(t) {
     if (this.time - (t.pokeT ?? -99) > 6) t.pokes = 0;
     t.pokeT = this.time;
     t.pokes = (t.pokes || 0) + 1;
     t.avatar.flash?.(0xffffff, 0.1);
-    if (t.pokes < 3) { this.ui.toast(`Trader: "${POKE_LINES[t.pokes - 1]}"`, "#ffd84a"); return; }
+    if (t.pokes >= 3) return true;
+    this.ui.toast(`Trader: "${POKE_LINES[t.pokes - 1]}"`, "#ffd84a");
+    return false;
+  }
+
+  // On floor 5 an attack has to land on him. One attack counts once, however many arrows or waves it has.
+  // `cast` is the number of the attack that landed, which may be older than the newest one.
+  hitMerchant(t, cast = this.attackNo) {
+    if (t !== this.trader || this.floor !== 5 || this.bossLocked || t.hitBy?.has(cast)) return;
+    (t.hitBy ||= new Set()).add(cast);
+    if (this.provokeTrader(t)) this.transformMerchant();
+  }
+
+  // Other rest floors retain the original three-hit encounter.
+  pokeTrader() {
+    const t = this.trader, p = this.player;
+    if (!t || this.bossLocked || this.floor === 5) return;
+    const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz);
+    if (d > 3.5 || (dx * p.face.x + dz * p.face.z) / (d || 1) < 0.5) return;
+    if (!this.provokeTrader(t)) return;
     const pos = t.pos.clone();
     t.avatar.dispose(); this.trader = null;
     const e = this.spawnBossLike("boss", "hoarder", pos);
@@ -1106,6 +1190,67 @@ export class Game {
     this.ui.banner("Mordecai the Hoarder", "\"Everything's for sale. Including you.\"");
     music.setMood("boss"); music.vibrate(200); this.shake = 0.5;
     setFlag("secretSeen");
+  }
+
+  transformMerchant() {
+    const t = this.trader;
+    if (!t || this.floor !== 5 || this.bossLocked) return;
+    const pos = t.pos.clone();
+    if (!this.level.fits(pos.x, pos.z, MERCHANT_DEMON.radius)) {
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, x = pos.x + Math.cos(a) * 1.5, z = pos.z + Math.sin(a) * 1.5;
+        if (this.level.fits(x, z, MERCHANT_DEMON.radius)) { pos.set(x, 0, z); break; }
+      }
+    }
+    t.avatar.dispose(); this.trader = null;
+    const level = merchantDemonLevel(this.char.level);
+    const e = this.spawnBossLike("boss", "merchant_demon", pos, { def: MERCHANT_DEMON, scaleFloor: level });
+    e.merchantDemon = true; e.asleep = false; e.aggro = true; e.actionCd = 1.5;
+    this.boss = e; this.bossLocked = true; this.bossDead = false; this.bossHitTaken = false;
+    this.fx.ring(pos, 4, 0xb070ff, 0.8);
+    this.fx.sparks(V(pos.x, pos.z), 0xff6733, 40, 10);
+    this.ui.setBoss(e);
+    this.ui.banner(e.name, `Level ${level} · Claws and arcane magic`);
+    music.setMood("boss"); music.vibrate(200); this.shake = 0.5;
+    setFlag("secretSeen");
+  }
+
+  // His fire goes dark while he rests, so you can see it is safe to close in.
+  tireDemon(e, seconds) {
+    this.relightDemon(e);
+    e.state = "tired"; e.t = seconds; e.tick = 0;
+    e.fire = e.avatar.materials.map((s) => ({ s, ei: s.ei, color: s.m.color?.clone() }));
+    for (const { s } of e.fire) { s.ei *= 0.15; s.m.emissiveIntensity = s.ei; s.m.color?.multiplyScalar(0.3); }
+  }
+  relightDemon(e) {
+    for (const { s, ei, color } of e.fire || []) { s.ei = ei; s.m.emissiveIntensity = ei; if (color) s.m.color.copy(color); }
+    e.fire = null;
+  }
+
+  // While his fire burns it eats part of every shot from a hero who stays far away.
+  fireWard(e) {
+    const w = e.def?.ward;
+    if (!w || e.state === "tired" || dist2(e.pos, this.player.pos) <= w.far) return 1;
+    this.fx.sparks(V(e.pos.x, e.pos.z), 0xff6a2a, 4, 4);
+    if (!e.wardTold) { e.wardTold = true; this.ui.toast("His fire burns up shots from far away. Step closer, or wait until it goes out.", "#ff9a50"); }
+    return w.share;
+  }
+
+  merchantDemonDefeated(e) {
+    this.bossDead = true; this.bossLocked = false; this.boss = null;
+    this.slowMo = 0.9; sfx.play("victory"); this.track("bosses");
+    this.char.bossKills = (this.char.bossKills || 0) + 1;
+    (this.char.run ||= newRunStats()).demonSlain = true;
+    if (!this.bossHitTaken) this.track("flawlessBoss");
+    this.ui.setBoss(null); music.setMood("calm");
+    const spots = [];
+    for (const [dx, dz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [0, 0]]) {
+      const x = e.pos.x + dx, z = e.pos.z + dz;
+      if (this.level.fits(x, z, 0.5)) spots.push(V(x, z));
+    }
+    const rewards = merchantDemonRewards(Math.random, this.floor);
+    rewards.forEach((item, i) => this.dropItem(spots[i] || spots[0] || e.pos, null, item));
+    this.ui.banner(`${e.name} defeated!`, "Two Mythic weapons dropped.");
   }
 
   // A note from someone who came before, on some floors. Each one is found once, ever.
@@ -1223,13 +1368,21 @@ export class Game {
   mpCost(a) { return a.mp ? Math.round(a.mp * this.stats.mods.mpCost * (this.char.equipment.weapon?.sig === "hierophant" ? 0.8 : 1)) : 0;
   }
 
+  // Only the floor-five merchant can be targeted by player attacks.
+  *playerTargets() {
+    yield* this.enemies;
+    if (this.floor === 5 && this.trader) yield this.trader;
+  }
+
   // Nearest visible enemy within range, for auto-aim.
   autoTarget(range = 13) {
     const p = this.player;
     let best = null, bd = range;
-    for (const e of this.enemies) {
+    for (const e of this.playerTargets()) {
       if (e.dying || e.asleep) continue;
       const d = dist2(e.pos, p.pos);
+      if (e.kind === "trader" && d > 0.5 &&
+        ((e.pos.x - p.pos.x) * p.face.x + (e.pos.z - p.pos.z) * p.face.z) / d < 0.75) continue;
       if (d < bd && this.level.lineOfSight(p.pos, e.pos)) { bd = d; best = e; }
     }
     return best;
@@ -1237,7 +1390,7 @@ export class Game {
 
   useAbility(id, basic = false) {
     const p = this.player, ch = this.char;
-    if (!p || p.dead) return false;
+    if (!p || p.dead || p.frozenT > 0) return false;
     const a = ABILITIES[id];
     if ((p.cds[id] || 0) > 0 || p.dash) return false;
     const cost = this.mpCost(a);
@@ -1247,6 +1400,7 @@ export class Game {
       return false;
     }
     const pow = abilityPower(ch, id);
+    this.attackNo = (this.attackNo || 0) + 1;
     ch.mp -= cost;
     p.cds[id] = a.cd * pow.cdMul * this.stats.mods.cdMul * (basic ? 1 : 1 - (this.stats.cdr || 0) / 100);
     // Talent: Echo. Sometimes an ability refunds its MP and comes back twice as fast.
@@ -1261,6 +1415,7 @@ export class Game {
     if (!this.isMoving()) p.face = dir;
     p.avatar.aim = tgt ? { pos: tgt.pos, r: tgt.r, h: tgt.def?.height } : null; // the swing reaches for this enemy
     const swing = p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id, "hero") || { strikeIn: basic ? 0.2 : 0.32, dur: 0.5, big: !basic };
+    emitClassCast(this.fx, { classId: ch.classId, abilityId: id, origin: p.pos, direction: dir, wind: swing.strikeIn, big: !basic });
     p.aimT = swing.dur;
     // Don't start the next basic until this swing has landed, or the wind-up never shows.
     if (basic) p.cds[id] = Math.max(p.cds[id], swing.strikeIn + 0.14);
@@ -1293,7 +1448,14 @@ export class Game {
     return true;
   }
 
-  runEffects(effects, dir, tgt, dmgMul, id, wind = 0, big = false) {
+  // Everything an attack sets off, now or later, carries that attack's number (castNo).
+  runEffects(...args) {
+    const outer = this.castNo;
+    this.castNo = outer ?? this.attackNo;
+    try { this.applyEffects(...args); } finally { this.castNo = outer; }
+  }
+
+  applyEffects(effects, dir, tgt, dmgMul, id, wind = 0, big = false) {
     const p = this.player;
     const atk = () => this.stats.atk * dmgMul;
     // One sound per use (melee plays it on every swing of a multi-hit attack).
@@ -1337,7 +1499,7 @@ export class Game {
               this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range * (big ? 1.15 : 1), e.arc, color, 0.9, big ? 0.26 : 0.2, big ? 0.34 : 0.28);
               this.fx.slash(p.pos, Math.atan2(dir.x, dir.z), e.range * (big ? 1.05 : 0.85), color, big);
               this.tryHitCrack(p.pos, e.range + 0.3, dir);
-              for (const en of this.enemies) {
+              for (const en of this.playerTargets()) {
                 if (en.dying || en.asleep) continue;
                 const dx = en.pos.x - p.pos.x, dz = en.pos.z - p.pos.z, d = Math.hypot(dx, dz);
                 if (d > e.range + en.r) continue;
@@ -1359,7 +1521,7 @@ export class Game {
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
             this.later(wind, () => {
               if (p.dead) return;
-              this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
+              this.spawnProjectile({ owner: "player", visualClass: this.char.classId, visualId: id, arrow: arrowStyle(id), pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, el, hand, status: { ...e, el, juice: true, big }, sfx: impact });
             });
           }
           break;
@@ -1369,6 +1531,7 @@ export class Game {
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
           const delay = (e.delay || 0) + (e.delay ? 0 : wind);
           if (/slam|earthsplitter|titans/.test(id)) this.later(delay, () => this.fx.decal("crack", pos, e.radius, 0xffa050, 1.4));
+          if (id === "rain_of_arrows") for (let i = 0; i < (e.ticks || 1); i++) this.later(Math.max(0, delay + i * (e.interval || 0.3) - 0.22), () => { if (this.level) arrowRain(this.fx, pos, e.radius); });
           this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, el, status: { ...e, el, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
           break;
         }
@@ -1456,11 +1619,12 @@ export class Game {
         }
         case "summon":
           if (e.kind === "wolf") { this.summonWolves(e.count); break; }
-          for (let i = 0; i < e.count; i++) this.spawnAlly(e.kind, e.duration);
+          if (ALLIES[e.kind].cap) for (const a of this.allies) if (a.kind === e.kind && !a.slot) a.life = 0;
+          for (let i = 0; i < e.count; i++) this.spawnAlly(e.kind, e.duration, dmgMul);
           break;
         case "trap": {
           const pos = p.pos.clone().add(V(dir.x * 1.6, dir.z * 1.6));
-          this.traps.push({ pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false, sfx: impact });
+          this.traps.push({ cast: this.castNo, pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false, sfx: impact });
           this.traps.at(-1).mesh.position.copy(pos);
           break;
         }
@@ -1477,12 +1641,21 @@ export class Game {
 
   isMoving() { return Math.hypot(this.input.x, this.input.z) > 0.12; }
 
-  later(t, fn) { if (t <= 0) fn(); else this.timers.push({ t, fn }); }
+  later(t, fn) {
+    if (t <= 0) { fn(); return; }
+    const cast = this.castNo;
+    this.timers.push({ t, fn: cast === undefined ? fn : () => {
+      const outer = this.castNo;
+      this.castNo = cast;
+      try { fn(); } finally { this.castNo = outer; }
+    } });
+  }
 
   spawnAlly(kind, duration, power = 1) {
     const p = this.player;
     const cfg = ALLIES[kind] || ALLIES.wolf;
-    const av = new Avatar(cfg.model || kind, cfg.height);
+    if (this.hasRelic("grave_bell")) power *= 1.25;
+    const av = new Avatar(cfg.model || kind, cfg.height, { tint: cfg.tint });
     const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
     if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
@@ -1566,7 +1739,7 @@ export class Game {
     const card = p.hand[0], C = JESTER_CARDS[card];
     if (card === "swap") {
       const t = this.autoTarget(12);
-      if (!t || t.kind === "boss") { this.ui.floater(p.pos, t ? "Too heavy to swap!" : "No one to swap with", "info"); return false; }
+      if (!t || t.kind === "boss" || t.kind === "trader") { this.ui.floater(p.pos, t ? "Too heavy to swap!" : "No one to swap with", "info"); return false; }
       const from = p.pos.clone();
       if (!this.level.fits(t.pos.x, t.pos.z, p.r) || !this.level.fits(from.x, from.z, t.r)) { this.ui.floater(p.pos, "No room to swap", "info"); return false; }
       p.pos.copy(t.pos); t.pos.copy(from);
@@ -1601,6 +1774,7 @@ export class Game {
       this.fx.ring(p.pos, 9, 0xff6ad5, 0.6);
       this.ui.floater(p.pos, n ? "Joker! They fight each other" : "Joker! (no one nearby)", "info");
     } else if (card === "ace") {
+      this.attackNo = (this.attackNo || 0) + 1;
       this.runEffects([{ type: "proj", speed: 19, mult: 1.2, count: 12, spread: 330, range: 11, size: 0.3, pierce: true, color: 0xffe14a }], { x: p.face.x, z: p.face.z }, null, 1);
       this.ui.floater(p.pos, "Ace of Blades!", "info");
     } else if (card === "mirror") {
@@ -1741,6 +1915,7 @@ export class Game {
 
   // ================= damage =================
   hitEnemy(e, base, o = {}) {
+    if (e.kind === "trader") { this.hitMerchant(e, o.cast ?? this.castNo); return; }
     if (e.dying) return;
     const st = this.stats;
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
@@ -1760,7 +1935,7 @@ export class Game {
     if (o.shatter && e.slow > 0) { talentMul *= o.shatter; this.fx.sparks(V(e.pos.x, e.pos.z), 0xbff0ff, 6, 4); }
     const mods = st.mods;
     const critMul = 1.75 + (own ? (tl.critDmg || 0) + mods.critBonus : 0);
-    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) + (own ? mods.critBonus : 0) : crit ? critMul : 1) * marked * talentMul * (this.curseDef.enemyTaken || 1) * (50 / (50 + e.defn)));
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) + (own ? mods.critBonus : 0) : crit ? critMul : 1) * marked * talentMul * (own ? this.fireWard(e) : 1) * (this.curseDef.enemyTaken || 1) * (50 / (50 + e.defn)));
     if (own && crit && tl.critHeal && (this.time - (this.lastCritHeal || -9)) > 0.25) {
       this.lastCritHeal = this.time;
       this.char.hp = Math.min(st.hp, this.char.hp + st.hp * tl.critHeal);
@@ -1770,6 +1945,7 @@ export class Game {
     if (run && own) { run.dmgDealt += Math.min(dmg, Math.max(0, e.hp)); run.biggestHit = Math.max(run.biggestHit, Math.round(dmg)); }
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
     if (own && crit && this.hasRelic("vampire_tooth") && !this.player.dead) this.char.hp = Math.min(st.hp, this.char.hp + st.hp * 0.02 * this.asc.healMul);
+    if (own && crit && this.hasRelic("frost_fang")) e.slow = Math.max(e.slow || 0, 1.5);
     if (own && crit && this.char.equipment.weapon?.sig === "hoarder") { this.char.gold += 2; }
     if (own && this.char.equipment.weapon?.sig === "tyrant" && Math.random() < 0.25) { e.poison = Math.max(e.poison, 3); e.poisonDps = Math.max(e.poisonDps, st.atk * 0.3); }
     if (e.shield > 0) {
@@ -1940,7 +2116,7 @@ export class Game {
     const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (this.curseDef.playerTaken || 1) * (50 / (50 + st.def)) * st.mods.dmgTaken * this.asc.dmgTaken);
     if (this.char.run) this.char.run.dmgTaken += Math.min(dmg, Math.max(0, this.char.hp));
     this.char.hp -= dmg;
-    if (src?.name) this.lastHitBy = src.name;
+    this.lastHitBy = src?.name; // none for traps: an older attacker must not get the blame
     // Ashen Knight set: send part of the hit back.
     if (st.mods.reflect && src && !src.dying && this.enemies.includes(src)) {
       const back = dmg * st.mods.reflect;
@@ -2048,13 +2224,14 @@ export class Game {
     if (e.golden) this.track("goldenKills");
     if (e.affix) {
       this.track("elites");
-      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a });
+      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a, src: e });
     }
     if (e.shrineDrop) this.dropItem(e.pos, "epic");
     if (this.hasRelic("bone_charm") && Math.random() < 0.12 && !this.player.dead) {
       const st = this.stats, a = st.hp * 0.05 * this.asc.healMul;
       ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(this.player.pos, `+${Math.round(a)}`, "heal");
     }
+    if (this.hasRelic("soul_lantern")) ch.mp = Math.min(this.stats.mp, ch.mp + this.stats.mp * 0.04);
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
     // Gravecaller weapon: some kills rise again on your side.
     if (ch.equipment.weapon?.sig === "lichlord" && e.kind !== "boss" && Math.random() < 0.2 && !this.player.dead) {
@@ -2075,6 +2252,7 @@ export class Game {
     else if (e.sanctum) this.sanctum?.reward(e);
     else if (e.secret) this.secret?.reward(e);
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini", undefined, this.char.classId));
+    else if (e.merchantDemon) this.merchantDemonDefeated(e);
     else if (e.kind === "boss") this.bossDefeated(e);
     else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob", undefined, this.char.classId));
     if (lv) this.levelUp(lv); // after the kill's own banner, so both get read
@@ -2092,7 +2270,7 @@ export class Game {
     this.later(0.7, () => {
       if (!this.level) return;
       this.fx.ring(pos, R, 0xff6a1a, 0.35); this.fx.sparks(pos, 0xff8a2a, 12, 8);
-      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg);
+      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg, e);
       this.hurtAlliesNear(pos, R, dmg);
     });
   }
@@ -2168,6 +2346,7 @@ export class Game {
     if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
     if (!this.bossHitTaken) this.track("flawlessBoss");
     music.setMood("calm");
+    this.relicDue = true;
     this.later(1.6, () => this.offerRelic());
     this.ui.setBoss(null);
     this.level.openGates();
@@ -2401,7 +2580,7 @@ export class Game {
       // Keeps its distance, then shows a red line and fires one fast arrow down it. Step aside.
       if (e.state === "aim") {
         e.t -= dt;
-        if (e.t <= 0) { e.state = "idle"; mobSwing(e, "shoot", "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
+        if (e.t <= 0) { e.state = "idle"; mobSwing(e, "shoot", "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890, arrow: "husk" }); }
         return false;
       }
       const los = this.level.lineOfSight(e.pos, p.pos);
@@ -2425,7 +2604,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           e.state = "idle";
-          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35, "crack"); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
+          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35, "crack"); enemySlamVisual(this.fx, e.pos, def.range); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
           sfx.mob(e.type, "slam", e.pos, "slam");
           if (dist2(e.pos, p.pos) < def.range + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.range, e.atk);
@@ -2506,18 +2685,31 @@ export class Game {
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;
+        if (e.fire) this.relightDemon(e); // a stun can cut his rest short
         if (e.type === "warden" && !e.chainsBroken) {
           // Kiting the Warden doesn't work: every 30s it chains you and drags you back in.
           e.pullCd -= dt;
           if (e.pullCd <= 0 && d > WARDEN_PULL_RANGE && this.level.lineOfSight(e.pos, p.pos)) { this.startPattern(e, "pull", d); return false; }
         }
         const moved = d > e.r + 1.6 ? this.chase(e, dt, speed, d) : false;
+        if (def.leap) {
+          // Only the time he spends hunting you counts, not his rests or wind-ups.
+          e.farT = d > def.leap.far ? (e.farT || 0) + dt : 0;
+          if (e.actionCd <= 0 && e.farT >= def.leap.patience) { e.farT = 0; this.startPattern(e, "leap", d); return false; }
+        }
         if (e.actionCd <= 0) {
           const pats = e.phasePatterns || def.patterns;
           const pat = pats[e.patternIdx++ % pats.length];
           this.startPattern(e, pat, d);
         }
         return moved;
+      }
+      case "tired": {
+        // The Ash Demon's opening: he stands still and smoulders, so close fighters get their turn.
+        e.t -= dt; e.tick -= dt;
+        if (e.tick <= 0) { e.tick = 0.25; this.fx.sparks(V(e.pos.x, e.pos.z), 0xff9a50, 4, 3); }
+        if (e.t <= 0) { e.state = "chase"; this.relightDemon(e); e.avatar.flash(0xff6a2a, 0.25); }
+        return false;
       }
       case "leap_wind": {
         // Iron Warden phase 2: crouches, then leaps to where you were standing.
@@ -2532,29 +2724,47 @@ export class Game {
         e.liftY = (1 - arc ** 2.8) * 3.2; // quick up, a float at the top, quick down
         if (e.t <= 0) {
           e.liftY = 0;
-          this.fx.ring(e.pos, WARDEN_LEAP_R, 0xffa060, 0.5); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
+          const R = def.leap?.radius ?? WARDEN_LEAP_R, dmg = e.atk * (def.leap?.damage ?? 1.8);
+          this.fx.ring(e.pos, R, 0xffa060, 0.5); enemySlamVisual(this.fx, e.pos, R); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
           bossSound("slam", e, { vol: 1.2 });
-          if (dist2(e.pos, p.pos) < WARDEN_LEAP_R + p.r) this.hurtPlayer(e.atk * 1.8, e);
-          this.hurtAlliesNear(e.pos, WARDEN_LEAP_R, e.atk * 1.8);
-          e.state = "chase"; e.actionCd = pace;
+          if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(dmg, e);
+          this.hurtAlliesNear(e.pos, R, dmg);
+          if (e.merchantDemon) this.startPattern(e, "melee", d); // straight into his claws
+          else { e.state = "chase"; e.actionCd = pace; }
         }
         return true;
       }
       case "melee_chase": {
         e.t -= dt;
-        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack("attack", 0.5); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); bossSound("boss_swing", e); }
+        if (d < e.r + 2.2 || e.t <= 0) {
+          const wind = e.merchantDemon ? e.def.windup.claws : 0.5;
+          e.state = "melee_wind"; e.t = wind; e.avatar.attack("attack", wind, e.merchantDemon ? "claw" : "attack"); this.fx.telegraph(e.pos, e.r + 2.8, wind); bossSound("boss_swing", e);
+        }
         return this.chase(e, dt, speed * 1.1, d);
       }
       case "melee_wind": {
         e.t -= dt;
-        if (e.t <= 0) { bossSound("boss_hit", e); if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
+        if (e.t <= 0) {
+          bossSound("boss_hit", e);
+          if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e);
+          this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2);
+          if (e.merchantDemon) {
+            const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, len = Math.hypot(dx, dz) || 1;
+            for (const k of [-1, 0, 1]) {
+              const swipe = V(e.pos.x + k * dz / len * 0.3, e.pos.z - k * dx / len * 0.3);
+              this.fx.slash(swipe, Math.atan2(dx, dz), e.r + 2.8, 0xff6944, true);
+            }
+          } else this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25);
+          e.state = "chase"; e.actionCd = pace;
+          if (e.merchantDemon) this.tireDemon(e, MERCHANT_DEMON.rest.claws);
+        }
         return false;
       }
       case "slam_wind": {
         e.t -= dt;
         if (e.t <= 0) {
           const R = boss ? 5 : 4;
-          this.fx.ring(e.pos, R, 0xffa060, 0.45, "crack"); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
+          this.fx.ring(e.pos, R, 0xffa060, 0.45, "crack"); enemySlamVisual(this.fx, e.pos, R); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
           bossSound("slam", e);
           if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
           this.hurtAlliesNear(e.pos, R, e.atk * 1.7);
@@ -2612,10 +2822,11 @@ export class Game {
           bossSound(e.frost ? "frost_nova" : "nova", e);
           if (dist2(e.pos, p.pos) < 7.5) {
             this.hurtPlayer(e.atk * 1.4, e);
-            if (e.frost && !p.dead) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
+            if (e.frost && !p.dead && p.hurtT === 0) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
           }
           this.hurtAlliesNear(e.pos, 7.5, e.atk * 1.4);
           e.state = "chase"; e.actionCd = pace;
+          if (e.merchantDemon) this.tireDemon(e, MERCHANT_DEMON.rest.nova);
         }
         return false;
       }
@@ -2626,8 +2837,9 @@ export class Game {
           const end = V(e.pos.x + e.cdir.x * 12, e.pos.z + e.cdir.z * 12);
           this.fx.beam(e.pos, end, 0xb0a090);
           bossSound("chain", e);
-          if (this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r)) {
-            this.hurtPlayer(e.atk * 0.8, e);
+          const caught = this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r);
+          if (caught) this.hurtPlayer(e.atk * 0.8, e);
+          if (caught && p.hurtT === 0) { // a roll, parry or dodge slips the hook
             const tx = e.pos.x + e.cdir.x * (e.r + 1.4), tz = e.pos.z + e.cdir.z * (e.r + 1.4);
             for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
             this.fx.beam(e.pos, p.pos, 0xd8c8b0);
@@ -2670,7 +2882,7 @@ export class Game {
             for (const al of this.allies) if (this.onLine(al.pos, e.pos, dir, 13, 0.8 + al.r)) this.hurtAlly(al, e.atk * 1.3);
           }
           bossSound("ice_crack", e);
-          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); p.slowT = 1.5; }
+          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); if (p.hurtT === 0) p.slowT = 1.5; }
           this.shake = 0.2;
           e.state = "chase"; e.actionCd = pace;
         }
@@ -2726,7 +2938,7 @@ export class Game {
             if (e.dying) return;
             bossSound("volley", e);
             const n = e.enraged ? 10 : 8, base = aim();
-            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * 0.8, size: 0.55, color: 0xb070ff, el: "arcane" }); }
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * (e.def.orbDamage ?? 0.8), size: 0.55, color: 0xb070ff, el: "arcane", src: e }); }
           });
         } else {
           e.avatar.attack("skill", 0.2, "volley");
@@ -2737,7 +2949,11 @@ export class Game {
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); bossSound("nova_wind", e); break;
+      case "nova": {
+        const wind = e.def.windup?.nova ?? 1.3;
+        e.frost = false; e.state = "nova_wind"; e.t = wind; e.avatar.attack("skill", wind, "nova"); this.fx.telegraph(e.pos, 7.5, wind, 0x8a5aff); bossSound("nova_wind", e);
+        break;
+      }
       case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3, "frost_nova"); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); bossSound("nova_wind", e); break;
       case "hook": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
@@ -2763,7 +2979,7 @@ export class Game {
         // Fewer puddles, but each one lands on where you are when it's thrown. Keep moving.
         const n = e.enraged ? 3 : 2;
         for (let i = 0; i < n; i++) {
-          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble" }); });
+          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble", src: e }); });
         }
         e.avatar.attack("skill", 0.3, "poison_pools"); bossSound("spit", e);
         e.state = "chase"; e.actionCd = pace + 0.6;
@@ -2789,7 +3005,7 @@ export class Game {
         // Roll out of the circle just before it lands.
         const n = e.enraged ? 4 : 3;
         for (let i = 0; i < n; i++) {
-          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion" }); });
+          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion", src: e }); });
         }
         e.avatar.attack("skill", 0.4, "meteor_rain"); bossSound("meteor_call", e);
         e.state = "chase"; e.actionCd = pace + 0.8;
@@ -2809,10 +3025,12 @@ export class Game {
       case "leap": {
         // Lands where you're standing now; the circle shows where. Move!
         let to = V(p.pos.x, p.pos.z);
+        // Standing against a wall doesn't stop the Ash Demon: he lands as close to you as he fits.
+        if (e.merchantDemon) for (let k = 0; k <= 1 && !this.level.fits(to.x, to.z, e.r); k += 0.05) to = V(p.pos.x + (e.pos.x - p.pos.x) * k, p.pos.z + (e.pos.z - p.pos.z) * k);
         if (!this.level.fits(to.x, to.z, e.r)) { e.state = "slam_wind"; e.t = 1.05; e.avatar.attack("skill", 1.05, "slam"); this.fx.telegraph(e.pos, 5, 1.05); break; }
         e.leap = { from: e.pos.clone(), to };
         e.state = "leap_wind"; e.t = 0.55;
-        this.fx.telegraph(to, WARDEN_LEAP_R, 1.15, 0xff5030);
+        this.fx.telegraph(to, e.def.leap?.radius ?? WARDEN_LEAP_R, 1.15, 0xff5030);
         e.avatar.attack("skill", 1.15, "leap");
         e.avatar.motion.crouch(1, e.t); // sinks down before it jumps
         bossSound("boss_swing", e);
@@ -2891,7 +3109,7 @@ export class Game {
     } else if (ranged) {
       e.avatar.attack("attack", 0.2);
       if (def.ai === "caster") mobSwing(e, "cast", "arcane"); else mobSwing(e, "shoot", "bow");
-      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890, el: def.ai === "caster" ? "death" : undefined });
+      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890, el: def.ai === "caster" ? "death" : undefined, arrow: def.ai === "caster" ? undefined : "husk" });
     } else {
       // Stalker and anything else: a plain strike.
       e.avatar.attack("attack", 0.3); mobSwing(e, "attack", "swing");
@@ -2997,7 +3215,7 @@ export class Game {
         if (clipFor(w.kind)?.type !== "bite") mobSwing(w, "attack", "shot");
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
         const mouth = w.avatar.mouth();
-        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, el: w.el, status: { ...w.shot, el: w.el } });
+        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, arrow: w.kind === "sentry" ? "phantom" : undefined, el: w.el, status: { ...w.shot, el: w.el } });
       } else if (target && w.cd <= 0) {
         w.cd = w.atkCd || 0.7; w.avatar.attack();
         mobSwing(w, "attack", "swing");
@@ -3018,12 +3236,16 @@ export class Game {
   // ================= projectiles, zones, traps =================
   spawnProjectile(o) {
     if (o.owner === "enemy" && !o.src) o.src = this.acting;
-    // Spells are drawn as particles (magic.js); everything else is a plain glowing ball.
-    const mesh = o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size);
+    // Arrows are solid models (arrow.js), spells are particles (magic.js), and the rest is a plain glowing ball.
+    const arrow = o.arrow && arrowVisual(o.arrow, o.color, o.size, o.dx, o.dz);
+    const glyph = !arrow && o.visualClass && flightGlyph(o.visualClass, o.visualId, o.color, o.size);
+    const core = arrow || glyph || (o.el ? new THREE.Object3D() : this.fx.projectileMesh(o.color, o.size));
+    const mesh = !arrow && o.owner === "enemy" ? enemyFlightVisual(core, o.color, o.size, o.dx, o.dz, o.el) : core;
+    if (arrow || glyph || o.owner === "enemy") this.scene.add(mesh);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     const y = o.y || 1.1;
     mesh.position.set(pos.x, y, pos.z);
-    this.projectiles.push({ ...o, pos, y, mesh, start: pos.clone(), at: pos.clone(), left: o.range, hit: new Set() });
+    this.projectiles.push({ cast: this.castNo, ...o, pos, y, mesh, start: pos.clone(), at: pos.clone(), left: o.range, hit: new Set() });
   }
 
   updateProjectiles(dt) {
@@ -3033,15 +3255,17 @@ export class Game {
       const step = pr.speed * dt;
       pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
       pr.mesh.position.set(pr.pos.x, pr.y || 1.1, pr.pos.z);
+      if (pr.visualClass) updateFlightGlyph(pr.mesh, dt, pr.dx, pr.dz);
+      if (pr.owner === "enemy" || pr.arrow) updateEnemyFlight(pr.mesh, dt, pr.speed);
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
       if (done && pr.owner === "player" && !pr.ally) this.tryHitCrack(pr.pos, 0.6 + (pr.radius || 0));
       if (!done && pr.owner === "player") {
-        for (const e of this.enemies) {
+        for (const e of pr.ally ? this.enemies : this.playerTargets()) {
           if (e.dying || e.asleep || pr.hit.has(e)) continue;
           if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
             pr.hit.add(e);
             if (pr.radius) { done = true; break; }
-            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally, ally: pr.ally, dx: pr.dx, dz: pr.dz });
+            this.hitEnemy(e, pr.dmg, { ...pr.status, cast: pr.cast, from: pr.pos, proj: !pr.ally, ally: pr.ally, dx: pr.dx, dz: pr.dz });
             if (!pr.pierce) { done = true; break; }
           }
         }
@@ -3051,13 +3275,14 @@ export class Game {
         else if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg, pr.src); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
       }
       if (done) {
+        if (pr.owner === "enemy" && pr.left > 0) enemyImpactVisual(this.fx, pr.pos, pr.color, pr.size);
         if (pr.radius && pr.owner === "player") {
           sfx.play(pr.sfx || (pr.el ? ELEMENTS[pr.el].boom : "explosion"), pr.pos);
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35);
           if (pr.el) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.7); this.fx.magic.blast(pr.pos, pr.radius, pr.el); }
           else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
           if (pr.status?.juice && !pr.el) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
-          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true, boomed: true });
+          for (const e of pr.ally ? this.enemies : this.playerTargets()) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, cast: pr.cast, from: pr.pos, proj: true, boomed: true });
         } else if (pr.el) {
           // Fizzles against a wall, or lands on you.
           if (!pr.hit.size) { this.fx.magic.burst(pr.pos.x, pr.y, pr.pos.z, pr.dx, pr.dz, pr.el, false, 0.6); if (pr.left > 0) sfx.play(ELEMENTS[pr.el].boom, pr.pos, { vol: 0.4, gap: 0.09 }); }
@@ -3078,7 +3303,7 @@ export class Game {
       this.later(z.delay || 0, () => { if (this.level) this.fx.scorch(z.pos, z.radius, z.color, dur); });
     }
     if (z.owner === "enemy" && !z.src) z.src = this.acting;
-    this.zones.push({ ...z, t: z.delay, left: z.ticks });
+    this.zones.push({ cast: this.castNo, ...z, t: z.delay, left: z.ticks });
   }
 
   updateZones(dt) {
@@ -3089,13 +3314,14 @@ export class Game {
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
       if (z.el) {
         this.fx.magic.blast(z.pos, z.radius, z.el, (z.ticks || 1) > 1 ? 0.45 : 1);
+        if (z.owner === "enemy") enemySpellBurst(this.fx, z.pos, z.radius, z.el);
         if (!z.sfx && !z.linger && !z.boomed) { z.boomed = true; sfx.play(ELEMENTS[z.el].boom, z.pos, { vol: 0.8 }); }
       }
       if (z.status?.crater) { this.fx.sparks(V(z.pos.x, z.pos.z), z.color, 18, 9); this.shake = Math.max(this.shake || 0, 0.28); }
       if (z.sfx) sfx.play(z.sfx, z.pos);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
       if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg, z.src); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
-      else { this.tryHitCrack(z.pos, z.radius); for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos, boomed: true }); }
+      else { this.tryHitCrack(z.pos, z.radius); for (const e of z.owner === "player" ? this.playerTargets() : this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, cast: z.cast, from: z.pos, boomed: true }); }
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
     }
@@ -3107,12 +3333,12 @@ export class Game {
       t.arm -= dt; t.life -= dt;
       t.mesh.children[1].rotation.y += dt * 2;
       let fire = false;
-      if (t.arm <= 0) for (const e of this.enemies) if (!e.asleep && !e.dying && dist2(e.pos, t.pos) < t.radius * 0.6 + e.r) { fire = true; break; }
+      if (t.arm <= 0) for (const e of this.playerTargets()) if (!e.asleep && !e.dying && dist2(e.pos, t.pos) < t.radius * 0.6 + e.r) { fire = true; break; }
       if (fire) {
         sfx.play(t.sfx || "snare", t.pos);
         this.fx.ring(t.pos, t.radius, t.status.root ? 0xc8a050 : 0xff4ad0, 0.4);
         this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
-        for (const e of [...this.enemies]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos }); if (this.char.classId === "ranger") this.markEnemy(e); }
+        for (const e of [...this.playerTargets()]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, cast: t.cast, from: t.pos }); if (this.char.classId === "ranger" && e.kind !== "trader") this.markEnemy(e); }
       }
       if (fire || t.life <= 0) { disposeObject(t.mesh); this.traps.splice(i, 1); }
     }
@@ -3154,9 +3380,13 @@ function mobSwing(e, what, fallback) {
   sfx.variation(clip.type, e.pos, { rate: clip.rate, gap: 0.09, fallback: fb });
 }
 
-function loadQuality() {
-  try { return localStorage.getItem("ashen-depths-gfx") || "high"; } catch { return "high"; }
+function savedQuality() {
+  try {
+    const saved = localStorage.getItem("ashen-depths-gfx");
+    return Object.hasOwn(GRAPHICS, saved) ? saved : null;
+  } catch { return null; }
 }
+function loadQuality() { return savedQuality() || "high"; }
 
 function lerpAngle(a, b, t) {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;

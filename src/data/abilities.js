@@ -9,7 +9,7 @@
 //          hpRegen is a fraction of max health each second. aura is a color: a ward that follows the caster.
 //   heal   { pct } — a negative pct costs health instead (never below 1)
 // shatter (melee/proj): extra damage multiplier against enemies that are already slowed.
-//   summon { kind: "wolf" | "ghoul", count, duration }
+//   summon { kind: "wolf" | "ghoul" | "skeleton" | "bonetitan", count, duration }
 //   trap   { radius, mult, arm, life, root, stun }
 //   random { pool: [ability ids] }
 //   counter { window, range, mult, stun } — block the next hit within `window` seconds and strike back
@@ -189,6 +189,28 @@ export const ABILITIES = {
   thornwall: { name: "Thornwall", icon: "🌿", cd: 13, mp: 22, desc: "Brambles burst from the ground at your target for 4s, poisoning and slowing, and feed you life.",
     effects: [{ type: "aoe", at: "target", radius: 3.8, mult: 0.45, ticks: 8, interval: 0.5, slow: 1, poison: 2, drain: 0.04, linger: true, color: 0x7dff5a }] },
 
+  // Necromancer
+  soul_bolt: { name: "Soul Bolt", icon: "✦", cd: 0.6, mp: 0,
+    effects: [{ type: "proj", speed: 16, mult: 1.25, range: 14, size: 0.32, color: 0x5aff9a }] },
+  raise_skeletons: { name: "Raise Skeletons", icon: "☠", cd: 20, mp: 40, desc: "Raise four skeleton warriors to fight for you for 20s.",
+    effects: [{ type: "summon", kind: "skeleton", count: 4, duration: 20 }] },
+  bone_spear: { name: "Bone Spear", icon: "➶", cd: 4.5, mp: 18, desc: "Hurl a spear of bone that pierces everything in its path.",
+    effects: [{ type: "proj", speed: 22, mult: 2.4, pierce: true, range: 16, size: 0.42, color: 0xe8dcc0 }] },
+  spirit_shield: { name: "Spirit Shield", icon: "⛨", cd: 14, mp: 26, desc: "Spirits circle you for 6s: +22 defense. Heals 8%.",
+    effects: [{ type: "buff", duration: 6, mods: { def: 22 }, aura: 0x5affb0 }, { type: "heal", pct: 0.08 }] },
+  dark_pact: { name: "Dark Pact", icon: "⛤", cd: 16, mp: 10, desc: "Pay 12% of your health: you and your dead deal 50% more damage for 8s.",
+    effects: [{ type: "heal", pct: -0.12 }, { type: "buff", duration: 8, mods: { atkMul: 1.5 }, aura: 0xb050ff }] },
+  bone_prison: { name: "Bone Prison", icon: "⌒", cd: 11, mp: 24, desc: "Giant ribs burst from the ground and cage everything around your target for 2.5s.",
+    effects: [{ type: "aoe", at: "target", radius: 3.2, mult: 1.6, root: 2.5, color: 0xe8dcc0 }] },
+  soul_harvest: { name: "Soul Harvest", icon: "☽", cd: 9, mp: 24, desc: "Reap all around you with a spectral scythe that feeds you life.",
+    effects: [{ type: "melee", range: 3.8, arc: 360, mult: 2.0, drain: 0.07, color: 0x5aff9a }] },
+  grave_blight: { name: "Grave Blight", icon: "☣", cd: 10, mp: 24, desc: "Foul the ground at your target for 4s. It poisons everything that stands in it.",
+    effects: [{ type: "aoe", at: "target", radius: 3.8, mult: 0.4, ticks: 8, interval: 0.5, poison: 3, linger: true, color: 0x9aff3a }] },
+  life_siphon: { name: "Life Siphon", icon: "♥", cd: 7, mp: 20, desc: "Tear the life out of an enemy and take a share of it.",
+    effects: [{ type: "proj", speed: 20, mult: 2.1, range: 14, size: 0.4, drain: 0.18, color: 0xff5a7a }] },
+  wailing_spirits: { name: "Wailing Spirits", icon: "👻", cd: 8, mp: 24, desc: "Five spirits fan out through your enemies, slowing them.",
+    effects: [{ type: "proj", speed: 14, mult: 1.0, count: 5, spread: 60, pierce: true, slow: 2, range: 13, size: 0.4, color: 0x8affc8 }] },
+
   // ---------------- Legendary skills (one per class, 3 skill points) ----------------
   heavenly_severance: { name: "Heavenly Severance", icon: "⛩", cd: 20, mp: 45, legendary: true, desc: "Vanish through everything in a line, untouchable, then unleash four sweeping cuts all around you.",
     effects: [
@@ -214,6 +236,11 @@ export const ABILITIES = {
     effects: [
       { type: "buff", duration: 3, mods: { crit: 50 }, invisible: true },
       { type: "aoe", at: "self", radius: 7, mult: 4.2, delay: 0.8, stun: 2.0, color: 0xff4ad0 },
+    ] },
+  bone_titan: { name: "Bone Titan", icon: "💀", cd: 34, mp: 55, legendary: true, desc: "A giant of bone claws out of the earth, stunning everything near you, and fights for you for 20s. Enemies turn on it.",
+    effects: [
+      { type: "aoe", at: "self", radius: 6, mult: 2.4, stun: 1.4, color: 0x5aff9a },
+      { type: "summon", kind: "bonetitan", count: 1, duration: 20 },
     ] },
   lichs_dominion: { name: "Lich's Dominion", icon: "👑", cd: 36, mp: 50, legendary: true, desc: "Drag every nearby enemy to you, drain their life, and raise four ghouls for 18s.",
     effects: [

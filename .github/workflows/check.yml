@@ -1,6 +1,7 @@
 # Checks every pull request: runs the tests, builds the game and compiles the Android app.
 # It also opens the game in a browser and looks at it (tests/browser).
-# It never publishes anything; android.yml does that from main.
+# The Android app is kept on the run's page for 14 days, to try on a phone before merging.
+# It never publishes a release; android.yml does that from main.
 name: Check
 
 on:
@@ -40,6 +41,14 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/AshenDepths-test.apk"
+      - name: Keep the app so it can be tried on a phone
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshenDepths-test-apk
+          path: AshenDepths-test.apk
+          if-no-files-found: error
+          retention-days: 14
 
   browser:
     runs-on: ubuntu-latest

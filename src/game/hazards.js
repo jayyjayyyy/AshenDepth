@@ -25,6 +25,9 @@ const DMG = { spike: 10, arrow: 7, vent: 6.5, saw: 9 };
 // Flame vents: how wide the pillar is, how long it burns, and the afterburn it leaves on you.
 const VENT_RADIUS = 1.25, VENT_FIRE_T = 1.6, AFTERBURN_T = 2.5, AFTERBURN_TICK = 0.5, AFTERBURN_DMG = 0.3;
 
+// Frozen Catacombs: seconds between frosts, warning time, ring size, and how long you stay frozen.
+const FROST_EVERY = 16, FROST_WARN = 1.3, FROST_RADIUS = 2.2, FREEZE_T = 2;
+
 export class Hazards {
   constructor(game) {
     this.game = game;
@@ -68,7 +71,8 @@ export class Hazards {
   build(map, floor, seed) {
     this.floor = floor;
     this.map = map;
-    const plan = planHazards(map, floor, seed);
+    const plan = planHazards(map, floor, seed, this.game.theme);
+    if (this.game.theme === "frozen") this.traps.push({ type: "frost", t: FROST_EVERY });
     this.base = 1 * scaleFor(floor).atk;
     const lv = this.game.level;
     for (const h of plan.hazards) {
@@ -76,6 +80,7 @@ export class Hazards {
       else if (h.type === "vents") for (const v of h.vents) this.addVent(lv.tileCenter(v.x, v.y), h.period, v.phase);
       else if (h.type === "saw") this.addSaw(lv.tileCenter(h.from.x, h.from.y), lv.tileCenter(h.to.x, h.to.y), h.speed, h.phase);
       else if (h.type === "arrows") this.addArrows(lv, h);
+      else if (h.type === "pool") this.addPool(lv.tileCenter(h.x, h.y), h.r);
     }
     for (const p of plan.puzzles) this.addPuzzle(lv, p);
   }
@@ -103,6 +108,13 @@ export class Hazards {
     this.traps.push(tr);
   }
 
+  addPool(pos, r) {
+    this.kit.poolMat ||= new THREE.MeshStandardMaterial({ color: 0x1e6a7c, emissive: 0x0a3440, transparent: true, opacity: 0.72, roughness: 0.08, metalness: 0.3, depthWrite: false });
+    const water = new THREE.Mesh(new THREE.CircleGeometry(r, 28), this.kit.poolMat);
+    water.rotation.x = -Math.PI / 2; water.position.set(pos.x, 0.04, pos.z); this.group.add(water);
+    this.traps.push({ type: "pool", pos, r });
+  }
+
   addSaw(a, b, speed, phase) {
     const k = this.kit;
     const len = dist2(a, b);
@@ -118,7 +130,6 @@ export class Hazards {
   }
 
   addArrows(lv, h) {
-    const k = this.kit;
     const pos = lv.tileCenter(h.x, h.y);
     const plate = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 1.5), new THREE.MeshStandardMaterial({ color: 0x6a5e50, roughness: 0.8 })); plate.position.set(pos.x, 0.04, pos.z);
     const mark = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 3), new THREE.MeshBasicMaterial({ color: 0xc8a060, transparent: true, opacity: 0.6 })); mark.rotation.x = -Math.PI / 2; mark.position.set(pos.x, 0.09, pos.z);
@@ -255,7 +266,7 @@ export class Hazards {
     tr.tick -= dt;
     if (tr.tick > 0) return;
     tr.tick = 0.3;
-    if (!p.dead && this.near(tr.pos, VENT_RADIUS + p.r)) {
+    if (!p.dead && this.near(tr.pos, VENT_RADIUS + p.r) && !this.game.hasRelic("pilgrims_boots")) {
       this.game.hurtPlayer(this.dmg("vent"));
       if (!(this.burnT > 0)) this.game.ui.floater(p.pos, "Burning!", "info", 1.4);
       this.burnT = AFTERBURN_T;
@@ -263,6 +274,27 @@ export class Hazards {
     for (const e of this.nearEnemies(tr.pos, VENT_RADIUS)) {
       this.game.trapHurtEnemy(e, this.dmg("vent") * 1.5);
       if (!e.dying) { e.poison = Math.max(e.poison || 0, AFTERBURN_T); e.poisonDps = Math.max(e.poisonDps || 0, this.dmg("vent") * 0.5); }
+    }
+  }
+
+  // Flooded Crypt: water drags at everyone's legs.
+  update_pool(tr, dt, p) {
+    if (this.near(tr.pos, tr.r) && !this.game.hasRelic("pilgrims_boots")) p.slowT = Math.max(p.slowT || 0, 0.15);
+    for (const e of this.nearEnemies(tr.pos, tr.r)) e.slow = Math.max(e.slow || 0, 0.15);
+  }
+
+  // Frozen Catacombs: a ring of frost closes on where you stand. Still in it when it shuts? Frozen.
+  update_frost(tr, dt, p) {
+    const g = this.game;
+    if (p.dead || (g.bossLocked && !g.bossDead) || g.hasRelic("pilgrims_boots")) return;
+    tr.t -= dt;
+    if (tr.t <= 0 && !tr.at) {
+      tr.at = p.pos.clone(); tr.t = FROST_WARN;
+      g.fx.telegraph(tr.at, FROST_RADIUS, FROST_WARN, 0x7ac8ff); sfx.play("sizzle", tr.at, { vol: 0.6 });
+    } else if (tr.t <= 0) {
+      g.fx.ring(tr.at, FROST_RADIUS, 0xbfe8ff, 0.4); g.fx.sparks(V(tr.at.x, tr.at.z), 0xbfe8ff, 14, 6); sfx.play("frost_nova", tr.at);
+      if (this.near(tr.at, FROST_RADIUS) && !(p.invuln > 0)) { p.frozenT = FREEZE_T; g.ui.floater(p.pos, "Frozen!", "info", 1.4); p.avatar.flash(0x9ad8ff, 0.3); }
+      tr.at = null; tr.t = FROST_EVERY * (0.8 + Math.random() * 0.5);
     }
   }
 
@@ -316,7 +348,7 @@ export class Hazards {
       sfx.play("bow_multi", tr.wallPos);
       for (const o of [-0.8, 0, 0.8]) {
         const from = V(tr.wallPos.x + (ax ? 0 : o), tr.wallPos.z + (ax ? o : 0));
-        this.game.spawnProjectile({ owner: "enemy", pos: from, dx, dz, speed: 19, range: TILE * 3.4, dmg: this.dmg("arrow"), size: 0.2, color: 0xf0d890 });
+        this.game.spawnProjectile({ owner: "enemy", pos: from, dx, dz, speed: 19, range: TILE * 3.4, dmg: this.dmg("arrow"), size: 0.2, color: 0xf0d890, arrow: "husk" });
       }
     };
     this.game.fx.lineTelegraph(tr.wallPos, dx, dz, TILE * 3, 2.4, 0.35, 0xffd070);
@@ -374,7 +406,7 @@ export class Hazards {
   puzzle_braziers(pz, dt) {
     if (pz.state === "solved") { pz.lights.forEach((l, i) => { l.flame.scale.y = 2.1 + Math.sin(this.t * 4 + i) * 0.12; }); return; }
     let lit = 0;
-    for (const [i, l] of pz.lights.entries()) {
+    for (const l of pz.lights) {
       if (l.left <= 0) continue;
       l.left -= dt;
       const k = Math.max(0.25, l.left / pz.burn);

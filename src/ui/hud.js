@@ -2,11 +2,11 @@ import * as THREE from "three";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
-import { computeStats, xpToNext, legendarySkill } from "../game/progression.js";
-import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
+import { xpToNext, legendarySkill } from "../game/progression.js";
+import { CURSES, THEMES, KINDLINGS, activeKindle } from "../game/runmods.js";
 import { streakAlive, streakMult, STREAK_WINDOW } from "../game/streak.js";
 import { abilityIcon, potionIcon } from "./icons.js";
-import { paintDial } from "./dials.js";
+import { paintDial, dialSize } from "./dials.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -57,40 +57,61 @@ export class Hud {
     };
     zone.addEventListener("pointerup", end);
     zone.addEventListener("pointercancel", end);
+    zone.addEventListener("lostpointercapture", end);
+    this.resetStick = () => { id = null; this.touchMove = null; stick.classList.add("hidden"); };
+  }
+
+  resetInput() {
+    this.keys?.clear(); this.resetStick?.();
+    this.attackTouch = false; this.padAttack = false; this.padMove = null;
+    $("#btn-attack")?.classList.remove("held");
   }
 
   bindButtons() {
     const g = () => this.game;
     const face = `<span class="glow"></span><span class="face"><canvas class="dial" width="128" height="128" aria-hidden="true"></canvas><span class="ic"></span><span class="flash"></span><span class="cdt"></span></span>`;
     const atk = $("#btn-attack");
+    atk.setAttribute("aria-keyshortcuts", "J Space");
     atk.innerHTML = face;
     atk.addEventListener("pointerdown", (e) => { e.preventDefault(); atk.setPointerCapture(e.pointerId); this.attackTouch = true; g().queueBasic(); atk.classList.add("held"); });
+    atk.addEventListener("click", e => { if (e.detail === 0) g().queueBasic(); });
     const up = () => { this.attackTouch = false; atk.classList.remove("held"); };
-    atk.addEventListener("pointerup", up); atk.addEventListener("pointercancel", up);
+    atk.addEventListener("pointerup", up); atk.addEventListener("pointercancel", up); atk.addEventListener("lostpointercapture", up);
 
     document.querySelectorAll(".ability").forEach((b) => {
+      b.dataset.key = b.dataset.legend ? "4" : String(+b.dataset.slot + 1);
+      b.setAttribute("aria-keyshortcuts", b.dataset.key);
       b.innerHTML = `${face}<span class="plate"><span class="nm"></span><span class="mpc"></span></span>`;
-      b.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
+      const activate = () => {
         const id = b.dataset.legend ? legendarySkill(g().char) : g().char.slots[+b.dataset.slot];
         if (!id) return;
         if (!g().queueAbility(id)) { b.classList.remove("denied"); void b.offsetWidth; b.classList.add("denied"); }
-      });
+      };
+      b.addEventListener("pointerdown", e => { e.preventDefault(); activate(); });
+      b.addEventListener("click", e => { if (e.detail === 0) activate(); });
     });
     document.querySelectorAll(".potion").forEach((b) => {
       b.innerHTML = `<span class="glow"></span><span class="face"><canvas class="dial" width="96" height="96" aria-hidden="true"></canvas><span class="ic"></span></span><b></b>`;
+      b.dataset.key = b.dataset.potion === "hp" ? "Q" : "E";
+      b.setAttribute("aria-keyshortcuts", b.dataset.key);
       b.querySelector(".ic").innerHTML = potionIcon(b.dataset.potion);
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); });
+      b.addEventListener("click", e => { if (e.detail === 0) g().usePotion(b.dataset.potion); });
     });
     $("#btn-interact").addEventListener("pointerdown", (e) => { e.preventDefault(); g().interact(); });
+    $("#btn-interact").addEventListener("click", e => { if (e.detail === 0) g().interact(); });
     const card = $("#btn-card");
     card.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!g().playCard()) { card.classList.remove("denied"); void card.offsetWidth; card.classList.add("denied"); } });
+    card.addEventListener("click", e => { if (e.detail === 0) g().playCard(); });
     // Open on release (click), not on touch-down: opening on touch-down put the menu's ✕ under your
     // finger, so lifting it closed the menu again straight away.
     $("#btn-menu").addEventListener("click", () => this.menus.openPause());
     // Tapping your health/level panel goes straight to the skill tree (handy when you have points to spend).
     $(".stat-panel").addEventListener("click", () => this.menus.openPause("skills"));
     $("#minimap").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(); });
+    $("#minimap").addEventListener("click", e => { if (e.detail === 0) this.toggleBigMap(); });
+    $("#minimap").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); this.toggleBigMap(); } });
+    $(".stat-panel").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); this.menus.openPause("skills"); } });
     $("#map-backdrop").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(false); });
   }
 
@@ -98,10 +119,14 @@ export class Hud {
     this.keys = new Set();
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
+      if (this.menus.open || e.target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
       const k = e.key.toLowerCase();
+      if (k === "escape" && $("#minimap").classList.contains("big")) { e.preventDefault(); this.toggleBigMap(false); return; }
+      if (k === " " && e.target?.closest?.("button")) return;
       this.keys.add(k);
       const g = this.game;
-      if (!g?.char || this.menus.open) { if (k === "escape" && this.menus.open && this.menus.closable) this.menus.close(); return; }
+      if (!g?.char) return;
+      if ([" ", "arrowleft", "arrowright", "arrowup", "arrowdown", "tab"].includes(k) && !e.target?.closest?.("button")) e.preventDefault();
       if (k === "1" || k === "2" || k === "3") g.queueAbility(g.char.slots[+k - 1]);
       if (k === "4" || k === "g") { const L = legendarySkill(g.char); if (L) g.queueAbility(L); }
       if (k === " " || k === "j") g.queueBasic();
@@ -113,7 +138,7 @@ export class Hud {
       if (k === "tab" || k === "escape" || k === "m") { e.preventDefault(); this.menus.openPause(); }
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener("blur", () => this.keys.clear());
+    window.addEventListener("blur", () => this.resetInput());
   }
 
   pollInput() {
@@ -135,10 +160,11 @@ export class Hud {
   // Only writes to the page when a value actually changed: rewriting text and styles every
   // frame forces the browser to redo layout, which is a big source of stutter on phones.
   put(el, key, value, apply) {
-    this.last ||= new Map();
-    const k = el.id + "|" + key;
-    if (this.last.get(k) === value) return;
-    this.last.set(k, value);
+    this.last ||= new WeakMap();
+    let values = this.last.get(el);
+    if (!values) this.last.set(el, values = new Map());
+    if (values.get(key) === value) return;
+    values.set(key, value);
     apply(value);
   }
   text(sel, v) { const el = this.el$(sel); this.put(el, "t", v, (x) => { el.textContent = x; }); }
@@ -179,7 +205,8 @@ export class Hud {
       this.bar("#hud-streak-bar", (stk.expiresAt - game.time) / STREAK_WINDOW);
     }
     const C = CURSES[game.curse], k = activeKindle(ch);
-    const mods = `${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
+    const T = THEMES[game.theme];
+    const mods = `${T ? `<span class="theme" title="${T.desc}">${T.icon} ${T.name}</span>` : ""}${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
     const modsEl = this.el$("#hud-mods");
     this.put(modsEl, "html", mods, (h) => { modsEl.innerHTML = h; modsEl.classList.toggle("hidden", !h); });
     const vig = this.el$("#vignette");
@@ -206,10 +233,11 @@ export class Hud {
       return rec.shown;
     };
     const paint = (rec, heroC, accentC, shown, dim) => {
-      const sig = `${heroC}|${accentC}|${shown.toFixed(3)}|${dim ? 1 : 0}|${dpr}|${rec.dial.clientWidth}`;
+      const sweep = Math.round(shown * 180) / 180;
+      const sig = `${heroC}|${accentC}|${sweep}|${dim ? 1 : 0}|${dpr}|${dialSize(rec.dial)}`;
       if (rec.paint === sig) return;
       rec.paint = sig;
-      paintDial(rec.dial, { hero: heroC, accent: accentC, sweep: shown, dim });
+      paintDial(rec.dial, { hero: heroC, accent: accentC, sweep, dim });
     };
     this.abilityEls ||= [...document.querySelectorAll(".ability")].map((b) => ({
       b, ic: b.querySelector(".ic"), nm: b.querySelector(".nm"), mpc: b.querySelector(".mpc"),
@@ -301,7 +329,7 @@ export class Hud {
     const ox = pad + (cv.width - pad * 2 - m.w * s) / 2, oy = pad + (cv.height - pad * 2 - m.h * s) / 2;
     const boss = m.bossRoom;
     const bossSeen = boss && boss.seen;
-    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}|${lv.secretOpen}`;
+    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}`;
     if (this.mapSig !== sig) { this.mapSig = sig; this.drawMapLayer(lv, m, s, boss, bossSeen, cv); }
     cx.clearRect(0, 0, cv.width, cv.height);
     cx.drawImage(this.mapLayer, 0, 0);
@@ -320,7 +348,7 @@ export class Hud {
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
       if (m.tiles[i] !== 1) continue;
-      if (m.hidden?.[i] && !lv.secretOpen) continue; // secret room stays off the map until found
+      if (lv.isHidden(i)) continue; // secret places stay off the map until found
       const inBoss = boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
       const seen = lv.seen[i];
       if (lv.blocked.has(i)) cx.fillStyle = "#ff5a2a";
@@ -364,6 +392,7 @@ export class Hud {
   toggleBigMap(on = !$("#minimap").classList.contains("big")) {
     this.mapSig = null;
     $("#minimap").classList.toggle("big", on);
+    $("#minimap").setAttribute("aria-expanded", String(on));
     $("#map-backdrop").classList.toggle("hidden", !on);
     this.mapT = 0;
   }

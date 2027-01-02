@@ -12,7 +12,8 @@ import { makeRng, randInt, pick, shuffle } from "../game/rng.js";
 export const HAZARD_FROM = { spikes: 1, arrows: 2, vents: 4, saw: 7 };
 export const PUZZLE_FROM = { runes: 1, braziers: 1, cursed: 3 };
 
-export function planHazards(map, floor, seed) {
+// theme: a themed floor (see THEMES in runmods.js) gets pools or extra vents in its rooms.
+export function planHazards(map, floor, seed, theme = null) {
   const plan = { hazards: [], puzzles: [] };
   if (map.rest) return plan;
   const rng = makeRng(seed);
@@ -32,6 +33,8 @@ export function planHazards(map, floor, seed) {
   const secretTiles = new Set([...(sec ? sec.tiles : []), ...(sanc ? sanc.tiles : []), ...(sanc ? sanc.pillars.map((t) => idx(t.x, t.y)) : [])]);
   const free = (x, y) => isFloor(x, y) && !used.has(idx(x, y)) && !keepClear(x, y) && !secretTiles.has(idx(x, y)) && !(sec && map.roomOf[idx(x, y)] === sec.host) && !(sanc && map.roomOf[idx(x, y)] === sanc.host);
   const take = (x, y) => used.add(idx(x, y));
+
+  if (map.shrineRoom) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) take(map.shrineRoom.cx + x, map.shrineRoom.cy + y);
 
   const normal = shuffle(rng, map.rooms.filter((r) => r.kind === "normal" && !r.secretHost));
 
@@ -88,6 +91,17 @@ export function planHazards(map, floor, seed) {
       const tiles = across(c).map(([x, y]) => { take(x, y); return { x, y, phase: 0 }; });
       plan.hazards.push({ type: "cspikes", x: c.x, y: c.y, tiles, period: spikePeriod(floor), offset: rng() * 3 });
       strips--;
+    }
+  }
+
+  // ---------- themed floors ----------
+  if (theme === "flooded" || theme === "forge") for (const room of normal) {
+    if (room.puzzle) continue;
+    for (let i = 0; i < 3; i++) {
+      const x = randInt(rng, room.x + 1, room.x + room.w - 2), y = randInt(rng, room.y + 1, room.y + room.h - 2);
+      if (!free(x, y)) continue;
+      take(x, y);
+      plan.hazards.push(theme === "forge" ? { type: "vents", vents: [{ x, y, phase: rng() * 4 }], period: 4.5 } : { type: "pool", x, y, r: 1.5 + rng() * 0.9 });
     }
   }
   return plan;

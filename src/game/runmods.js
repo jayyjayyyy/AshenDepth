@@ -30,6 +30,30 @@ export function curseText(id) {
   return id === "embertide" ? c.desc : `${c.desc} Embers +${bonus}%.`;
 }
 
+// ---------------- Themed floors ----------------
+// About half the floors from floor 3 down. stone: tint for walls and floor. Hazards: hazards-plan.js.
+export const THEMES = {
+  flooded: { name: "Flooded Crypt", icon: "≈", desc: "Deep water slows anyone who wades in.", stone: 0x9cc4cc, fog: 0x0a1c24 },
+  forge: { name: "Burning Forge", icon: "♨", desc: "Vents all over the floor erupt again and again.", stone: 0xe0a080, fog: 0x1c0c08 },
+  frozen: { name: "Frozen Catacombs", icon: "❄", desc: "Killing frost gathers under you now and then. Leave the ring or freeze for 2s.", stone: 0xa8c8f4, fog: 0x0e1a2c },
+};
+export function rollTheme(runSeed, floor, rest = false) {
+  if (rest || floor <= 2) return null;
+  const rng = makeRng(runSeed + floor * 97 + 19);
+  return rng() < 0.5 ? pick(rng, Object.keys(THEMES)) : null;
+}
+
+// ---------------- Run rules ----------------
+// Picked from the title screen for a whole run. mods: you (keys as in shrines.js). foes: enemies (keys as in ascension.js).
+export const RUN_RULES = {
+  glass: { name: "Glass Cannon", icon: "◇", desc: "Deal 50% more damage, take 50% more.", mods: { atkMul: 1.5, dmgTaken: 1.5 } },
+  horde: { name: "Hardened Dead", icon: "☠", desc: "Enemies have 40% more health and drop 50% more embers.", mods: { emberMul: 1.5 }, foes: { enemyHp: 1.4 } },
+  swift: { name: "Quickened", icon: "»", desc: "Enemies move 25% faster. You move 15% faster.", mods: { speedMul: 1.15 }, foes: { enemySpeed: 1.25 } },
+  dry: { name: "Dry Flasks", icon: "⚗", desc: "Potions restore half. Enemies drop 50% more gold.", mods: { potionMul: 0.5, goldMul: 1.5 } },
+  hunger: { name: "Blood Hunger", icon: "✚", desc: "No natural healing. Heal 4% of the damage you deal.", mods: { noRegen: true, drain: 0.04 } },
+  overflow: { name: "Overflow", icon: "✦", desc: "Abilities recharge 40% faster and cost 50% more MP.", mods: { cdMul: 0.6, mpCost: 1.5 } },
+};
+
 // ---------------- Bonfire kindling ----------------
 // Burn embers at a bonfire for one buff that lasts until the next bonfire (5 floors).
 export const KINDLINGS = {
@@ -230,8 +254,10 @@ export function emberDeal(floor) { return { embers: 50, price: Math.round(150 + 
 
 // ---------------- Daily dungeon ----------------
 // One seeded dungeon per day: same layouts, enemies, bosses, curses and traps for everyone.
+// Boss Rush is scored and kept the same way, under the key RUSH instead of a date.
 // Daily runs never touch your saved game. Best scores are kept on this device.
 const DAILY_KEY = "ashen-depths-daily-v1";
+export const RUSH = "rush"; // sorts after every date, so trimming old days never drops it
 const store = {
   get() { try { return JSON.parse(localStorage.getItem(DAILY_KEY) || "{}"); } catch { return {}; } },
   set(v) { try { localStorage.setItem(DAILY_KEY, JSON.stringify(v)); } catch { /* ignore */ } },

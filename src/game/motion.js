@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { advancePhysics, slideXZ } from "./physics.js";
+import { bindCreatureMotion, applyCreatureMotion } from "./creature-motion.js";
 
 // Natural movement for every character, layered on top of the model's own clips each frame.
 //
@@ -24,6 +26,14 @@ const UP = new THREE.Vector3(0, 1, 0);
 const SAMPLES = 48;
 const TELEPORT = 26; // units/sec: faster than this is a blink or a pull, not a step
 const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+
+// Match the peak of a procedural swing to the game's hit time, even for short moves.
+export function fallbackTiming(hitIn) {
+  const hit = Number.isFinite(hitIn) ? Math.max(0.05, hitIn) : 0.15;
+  const duration = Math.min(0.3, hit / 0.4);
+  const delay = Math.max(0, hit - duration * 0.4);
+  return { hit, duration, delay, end: delay + duration };
+}
 const wrap01 = (x) => x - Math.floor(x);
 const wrapPi = (a) => { a = (a + PI) % (2 * PI); return (a < 0 ? a + 2 * PI : a) - PI; };
 
@@ -107,7 +117,7 @@ function findRig(model) {
     rig.legs = SIDES.map((s, i) => ({ side: i ? -1 : 1, up: by[`${s}UpLeg`], low: by[`${s}Leg`], foot: by[`${s}Foot`], toe: by[`${s}ToeBase`] || null }));
   }
   // Tails, ears and capes that have their own bones: each link follows the one before it.
-  const loose = (b) => /tail|^ear|cape|cloak|hair/i.test(b.name) || (human && /^Bone_\d+$/.test(b.name) && b.parent !== by.Hips);
+  const loose = (b) => !!b && (/tail|^ear|cape|cloak|hair/i.test(b.name) || (human && /^Bone_\d+$/.test(b.name) && b.parent !== by.Hips));
   for (const b of bones) {
     if (!loose(b) || loose(b.parent)) continue;
     const chain = [];
@@ -195,6 +205,7 @@ export class Motion {
     this.body = body; this.info = info;
     this.saved = { p: body.position.clone(), r: body.rotation.clone(), s: body.scale.clone() };
     this.rig = info ? findRig(body) : null;
+    this.creatureRig = info ? bindCreatureMotion(body, this.av.key) : null;
     this.inert = null; this.feet = null; this.grip = null;
     const R = this.rig;
     if (!R) return;
@@ -331,14 +342,15 @@ export class Motion {
 
   // Overhead slam that lands `hitIn` seconds from now. Returns how long it all takes.
   slam(hitIn) {
+    hitIn = Number.isFinite(hitIn) ? Math.max(0.05, hitIn) : 0.15;
     this.swing = null;
     this.slamming = { t: 0, hit: hitIn, landed: false, pose: slamPose(0, hitIn) };
     return hitIn + SLAM_HOLD + SLAM_RISE;
   }
 
-  attack({ strikeIn, end, big, ranged, aim }) {
+  attack({ strikeIn, end, big, ranged, aim, move = "attack" }) {
     this.slamming = null;
-    this.swing = { t: 0, strikeIn, end, amp: ranged ? 0 : big ? 1.25 : 1, aim, big };
+    this.swing = { t: 0, strikeIn, end, amp: ranged ? 0 : big ? 1.25 : 1, aim, big, move };
     if (big && !ranged) this.crouch(0.32, strikeIn * 0.6);
   }
 
@@ -404,10 +416,12 @@ export class Motion {
       const P = av.parts;
       if (P?.cape) { P.cape.rotation.x += clamp(-lagX, -0.1, 0.5); P.cape.rotation.z += lagZ * 0.6; }
       if (P?.tail) P.tail.rotation.y += lagYaw;
+      applyCreatureMotion(this.creatureRig, S, av.time);
       return;
     }
     this.humanoid(dt, { dip, hx, hz, px, pz, lagYaw, lagX, lagZ, S });
     this.chains(lagYaw, lagX, lagZ);
+    applyCreatureMotion(this.creatureRig, S, av.time);
   }
 
   // World-space x/z turned into the character's own x/z.
@@ -720,7 +734,8 @@ export const SLAM_HOLD = 0.34, SLAM_RISE = 0.62; // seconds down on the floor, t
 // Where the body is `t` seconds into a slam that lands at `hit`. Angles are from straight up,
 // forwards positive. w = how much of the slam shows over the idle.
 export function slamPose(t, hit, out = {}) {
-  const drop = clamp(hit * 0.19, 0.13, 0.2), fall = hit - drop, up = Math.min(hit * 0.46, 0.55);
+  hit = Number.isFinite(hit) ? Math.max(0.05, hit) : 0.15;
+  const drop = Math.min(hit * 0.5, clamp(hit * 0.19, 0.13, 0.2)), fall = hit - drop, up = Math.min(hit * 0.46, 0.55);
   const raise = smooth(t / up), wait = smooth((t - up) / Math.max(0.05, fall - up));
   const k = clamp((t - fall) / drop, 0, 1), s = k ** 2.1; // slow to start, fastest as it lands
   const rise = smooth((t - hit - SLAM_HOLD) / SLAM_RISE);
@@ -801,13 +816,16 @@ export class Ragdoll {
   }
 
   step(dt) {
-    this.t += dt;
-    if (!this.p) { this.fall(dt); return; }
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    this.acc = advancePhysics(this.acc, dt, (h) => {
+      this.t += h;
+      if (!this.p) this.fall(h);
+      else if (this.calm <= 25) this.tick();
+    });
+    if (!this.p) return;
     const sh = this.av.shadow, sy = sh.position.y;
     this.av.root.worldToLocal(sh.position.copy(this.p.hips.x)); sh.position.y = sy;
     if (this.calm > 25) return; // lying still
-    this.acc = Math.min(this.acc + dt, 0.05);
-    while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.tick(); }
     this.pose();
   }
 
@@ -817,6 +835,7 @@ export class Ragdoll {
     let moved = 0;
     const base = P.hips;
     for (const q of all) {
+      q.startX = q.x.x; q.startZ = q.x.z;
       const vx = (q.x.x - q.o.x) * 0.985, vy = (q.x.y - q.o.y) * 0.99, vz = (q.x.z - q.o.z) * 0.985;
       q.o.copy(q.x);
       q.x.x += vx; q.x.y += vy - 17 * h2; q.x.z += vz;
@@ -829,7 +848,11 @@ export class Ragdoll {
     }
     for (const q of all) {
       if (q.x.y <= this.floor + q.r + 1e-3) { q.o.x += (q.x.x - q.o.x) * 0.3; q.o.z += (q.x.z - q.o.z) * 0.3; if (q.o.y > q.x.y) q.o.y = q.x.y + (q.x.y - q.o.y) * 0.15; }
-      if (this.isWall?.(q.x.x, q.x.z)) { q.x.x = q.o.x; q.x.z = q.o.z; }
+      if (this.isWall) {
+        const blocked = slideXZ(q.x, q.startX, q.startZ, q.x.x, q.x.z, this.isWall);
+        if (blocked & 1) q.o.x = q.x.x;
+        if (blocked & 2) q.o.z = q.x.z;
+      }
       moved = Math.max(moved, q.x.distanceToSquared(q.o));
     }
     this.calm = this.t > 0.6 && moved < 2e-5 ? this.calm + 1 : 0;
@@ -895,12 +918,14 @@ export class Ragdoll {
     const root = this.av.root, b = this.av.body;
     this.v.y -= 17 * dt; this.y += this.v.y * dt;
     if (this.y <= -this.drop) { this.y = -this.drop; this.v.y = Math.abs(this.v.y) > 1.5 ? -this.v.y * 0.25 : 0; const f = Math.exp(-dt * 7); this.v.x *= f; this.v.z *= f; }
-    const nx = root.position.x + this.v.x * dt, nz = root.position.z + this.v.z * dt;
-    if (!this.isWall?.(nx, nz)) { root.position.x = nx; root.position.z = nz; }
+    const x = root.position.x, z = root.position.z;
+    const blocked = slideXZ(root.position, x, z, x + this.v.x * dt, z + this.v.z * dt, this.isWall);
+    if (blocked & 1) this.v.x = 0;
+    if (blocked & 2) this.v.z = 0;
     this.k = Math.min(1, this.k + dt / 0.42);
     const e = this.k * this.k * (3 - 2 * this.k) + Math.sin(this.k * PI) * 0.06;
     b.rotation.z = this.r0.z + this.side * e * (this.flip ? PI : 1.45);
-    b.position.y = this.b0.y + this.y + e * this.wide / root.scale.y;
+    b.position.y = this.b0.y + (this.y + e * this.wide) / root.scale.y;
   }
 }
 

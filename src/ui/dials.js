@@ -7,6 +7,24 @@
 
 const DPR_CAP = 3;
 const staticCache = new WeakMap();
+let sizes = new WeakMap(), sizeObserver;
+
+// Read layout once per canvas, then let resize notifications keep it current.
+export function dialSize(canvas) {
+  if (!sizes.has(canvas)) {
+    sizes.set(canvas, canvas.clientWidth);
+    if (typeof ResizeObserver !== "undefined") {
+      sizeObserver ||= new ResizeObserver(entries => {
+        for (const entry of entries) sizes.set(entry.target, entry.contentRect.width);
+      });
+      sizeObserver.observe(canvas);
+    }
+  }
+  return sizes.get(canvas);
+}
+
+// Older browsers still need to remeasure after a viewport change.
+if (typeof window !== "undefined") window.addEventListener?.("resize", () => { sizes = new WeakMap(); });
 
 function hexToRgb(hex) {
   let h = String(hex).trim().replace("#", "");
@@ -189,7 +207,7 @@ function cachedStatic(canvas, css, dpr, size, hero, accent, dim) {
 
 export function paintDial(canvas, { hero = "#b8312f", accent = "#e8e2d0", sweep = 0, dim = false } = {}) {
   const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
-  const css = canvas.clientWidth;
+  const css = dialSize(canvas);
   if (css < 2) return;
   const size = Math.max(2, Math.round(css * dpr));
   if (canvas.width !== size || canvas.height !== size) {

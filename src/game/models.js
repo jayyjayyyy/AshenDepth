@@ -7,9 +7,10 @@ import { burnMaterials } from "./magic.js";
 import { textures } from "./textures.js";
 import { MOBS, BOSSES, BOSS_ORDER } from "../data/enemies.js";
 import { SUMMONS } from "../data/items.js";
-import { Motion, Ragdoll, readModel } from "./motion.js";
+import { Motion, Ragdoll, readModel, fallbackTiming } from "./motion.js";
 import { rigCloth, ClothSim } from "./cloth.js";
 import { rimLight } from "./look.js";
+import { closeHands, palmSide, KNUCKLE, CURL_R } from "./grip.js";
 import { WeaponGuard, measureBody } from "./weaponguard.js";
 import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSided, fabric, membrane, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, hungCape, pauldron, hood, hair, eyes, claws, longbow, quiver } from "./modelkit.js";
 
@@ -23,6 +24,7 @@ const pending = {};
 const failed = {};
 let heldByKey = {};
 let manifest = null;
+let manifestAvailable = false;
 let loader = null;
 let manifestJob = null;
 
@@ -34,16 +36,22 @@ async function loadGlb(loaderRef, url) {
 }
 
 export async function loadManifest() {
-  if (manifest) return manifest;
+  if (manifestAvailable) return manifest;
   if (manifestJob) return manifestJob;
   manifestJob = (async () => {
-    try { manifest = await (await fetch("models/manifest.json")).json(); }
+    try {
+      const response = await fetch("models/manifest.json");
+      if (response.ok === false) throw new Error("Model manifest unavailable");
+      const data = await response.json();
+      if (!data?.models) throw new Error("Model manifest unavailable");
+      manifest = data; manifestAvailable = true;
+    }
     catch { manifest = { models: {}, weapons: {}, held: {} }; }
     heldByKey = manifest.held || {};
     loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // builds ship compressed models (tools/compress-models.mjs)
     return manifest;
   })();
-  return manifestJob;
+  try { return await manifestJob; } finally { manifestJob = null; }
 }
 
 function loadOne(kind, key, file) {
@@ -52,6 +60,7 @@ function loadOne(kind, key, file) {
   const id = `${kind}:${key}`;
   if (pending[id]) return pending[id];
   pending[id] = loadGlb(loader, `models/${file}`).then((g) => {
+    if (kind === "model" && heldByKey[key]) closeHands(g.scene, heldByKey[key]);
     if (kind === "model") rigCloth(g, key); // finds its cape, robe or loincloth, before anything clones it
     cache[key] = g; return g;
   }).catch((e) => {
@@ -88,6 +97,11 @@ export function keysForHero(classId) {
   return classId ? [`player_${classId}`] : [];
 }
 
+// A missing manifest entry deliberately uses the built-in model.
+export function modelReady(key) {
+  return manifestAvailable && (!manifest.models?.[key] || !!glbCache[key]);
+}
+
 // Selected hero plus the enemies, boss and trader that can appear on this floor, and the summons
 // the hero's gear calls. Anything else (this floor's miniboss, a summon found later) loads itself when it appears.
 export function keysForFloor(floor, classId, equipment = {}) {
@@ -95,6 +109,7 @@ export function keysForFloor(floor, classId, equipment = {}) {
   keys.add("trader");
   keys.add("stalker");
   const n = Math.max(1, floor || 1);
+  if (n === 5) keys.add("imp");
   for (const [id, m] of Object.entries(MOBS)) {
     if ((m.minFloor || 1) <= n) keys.add(m.model || id);
   }
@@ -104,6 +119,7 @@ export function keysForFloor(floor, classId, equipment = {}) {
   for (const item of Object.values(equipment)) if (SUMMONS[item?.summon]) keys.add(item.summon);
   if (classId === "ranger") keys.add("wolf");
   if (classId === "deathknight") keys.add("ghoul");
+  if (classId === "necromancer") keys.add("skeleton");
   if (classId === "jester") keys.add("player_jester");
   if (classId === "archer") keys.add("player_archer");
   return [...keys];
@@ -119,7 +135,7 @@ function heldReady(key) {
   return true;
 }
 
-// Startup only needs the manifest. Heroes and floor enemies load on demand.
+// Load the manifest separately; hero preloading and floor loads are scoped by the caller.
 export async function loadModels(onProgress = () => {}) {
   onProgress(0, 1);
   await loadManifest();
@@ -623,6 +639,7 @@ BUILDERS.boss_hierophant = () => {
   crown(b.head, [0, 0.34, 0.02], 0.15, 0xffb84a);
   return b;
 };
+BUILDERS.player_necromancer = () => BUILDERS.lich(0x1c3a2a, 0x5aff9a);
 BUILDERS.boss_tyrant = () => {
   const b = BUILDERS.spider(0x4a2a1a, 0xff6a2a, 0xff8a2a);
   crown(b.body, [0, 0.66, 0.33], 0.14, 0xffb84a);
@@ -731,7 +748,7 @@ BUILDERS.archer = () => {
 // Zombie: grey-green rotting skin, torn clothes, ribs showing through, jaw hanging open,
 // one glowing eye, arms reaching out in front as it shambles.
 BUILDERS.zombie = () => {
-  const hide = skin(0x7d9488), dark = mat(0x3a4638, { roughness: 0.9, _id: "rot" });
+  const hide = skin(0x7d9488);
   const shirt = fabric(0x4a4640), blood = mat(0x5a1410, { roughness: 0.4, _id: "blood" }), boneM = bone(0xd8d0b8);
   const h = humanoid({ skin: hide, shirt, pants: cloth(0x3a3644), sleeves: shirt, forearms: hide, gloves: hide, boots: leather(0x2a2018), hunch: 0.48, headR: 0.15, limb: 0.82, noFace: true });
   h.head.rotation.z = 0.38; h.head.position.z += 0.04;
@@ -1058,6 +1075,7 @@ export function applyMetalEnv(m) {
 
 const TINTS = {
   ash: { color: 0x4a423c, glow: 0xff7a2a, emissive: 0x5a1a04, ei: 0.45 },
+  risen: { keep: true, color: 0xa8f0c4, glow: 0x5aff9a, emissive: 0x0c5a2c, ei: 0.1 }, // keep: tint the texture instead of replacing it
   shady: { color: 0x5a4a6a, glow: 0xc08aff, emissive: 0x2a0a3a, ei: 0.4 },
 };
 
@@ -1210,7 +1228,7 @@ function prepareClips(gltf, model) {
   const attack = exact("attack")
     || rest.find((c) => /^attack/i.test(c.name) && !isAlt(c) && !isOld(c))
     || find(rest.filter((c) => !isAlt(c) && !isOld(c)), "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot", "stab", "chop", "bite", "pounce", "breath", "flare", "nibble", "lunge", "volley");
-  const run = find(all, "run", "walk");
+  const run = find(all, "run") || find(all, "walk");
   // Legs = the hips and everything under the thighs.
   const legs = new Set();
   let hips = null, root = null;
@@ -1301,26 +1319,35 @@ export class Avatar {
   finishLook() {
     const golden = this.golden, tint = this.tint;
     this.materials = [];
+    // Keep shared materials shared within this avatar, while isolating other avatars.
+    const copies = new Map();
+    const decorate = (source) => {
+      if (!source) return source;
+      if (copies.has(source)) return copies.get(source);
+      const m = source.clone();
+      copies.set(source, m);
+      // Preserve surface relief on recoloured models.
+      if (golden || (tint && !TINTS[tint]?.keep)) m.map = null;
+      if (golden && m.color) {
+        const glowy = m.emissiveIntensity > 1;
+        m.color.set(glowy ? 0xffffff : 0xffc83a);
+        if (m.isMeshStandardMaterial) { m.metalness = 0.9; m.roughness = 0.25; m.roughnessMap = null; }
+        if (m.emissive) { m.emissive.set(0x6a4a00); m.emissiveIntensity = glowy ? 2.5 : 0.5; }
+      }
+      if (tint && TINTS[tint] && m.color) {
+        const T = TINTS[tint], glowy = m.emissiveIntensity > 1;
+        m.color.set(glowy ? T.glow : T.color);
+        if (m.emissive) { m.emissive.set(T.emissive); m.emissiveIntensity = glowy ? 2.2 : T.ei; }
+      }
+      applyMetalEnv(m);
+      rimLight(m, /^(player_|trader|wolf|sentinel|bonehound|emberwisp|gravemoth|dragon|cerberus|kingcobra|frostsprite|spectralblade|miretoad)/.test(this.key) ? "hero" : "foe");
+      if (m.emissive) this.materials.push({ m, e: m.emissive.clone(), ei: m.emissiveIntensity });
+      return m;
+    };
     this.root.traverse((o) => {
-      if (!o.isMesh || o === this.shadow) return;
+      if (!o.isMesh || o === this.shadow || !o.material) return;
       o.castShadow = true; // only used on Ultra graphics
-      o.material = o.material.clone();
-      applyMetalEnv(o.material);
-      if (golden || tint) { o.material.map = null; o.material.normalMap = null; o.material.roughnessMap = null; }
-      if (golden) {
-        const glowy = o.material.emissiveIntensity > 1;
-        o.material.color.set(glowy ? 0xffffff : 0xffc83a);
-        o.material.metalness = 0.9; o.material.roughness = 0.25;
-        o.material.emissive = new THREE.Color(0x6a4a00); o.material.emissiveIntensity = glowy ? 2.5 : 0.5;
-      }
-      if (tint && TINTS[tint]) {
-        // Recolour a reused model (Ash Hunter, the Ashmonger).
-        const T = TINTS[tint], glowy = o.material.emissiveIntensity > 1;
-        o.material.color.set(glowy ? T.glow : T.color);
-        o.material.emissive = new THREE.Color(T.emissive); o.material.emissiveIntensity = glowy ? 2.2 : T.ei;
-      }
-      rimLight(o.material, /^(player_|trader|wolf|sentinel|bonehound|emberwisp|gravemoth|dragon|cerberus|kingcobra|frostsprite|spectralblade|miretoad)/.test(this.key) ? "hero" : "foe");
-      this.materials.push({ m: o.material, e: o.material.emissive.clone(), ei: o.material.emissiveIntensity });
+      o.material = Array.isArray(o.material) ? o.material.map(decorate) : decorate(o.material);
     });
   }
 
@@ -1424,8 +1451,7 @@ export class Avatar {
       const k = model.scale.x / (s.x || 1);
       w.scale.setScalar(k);
       if (item.rot) w.rotation.set(item.rot[0], item.rot[1], item.rot[2]);
-      const palm = item.palm ?? 0.08;
-      if (item.pos) w.position.fromArray(item.pos).multiplyScalar(k); else w.position.set(0, palm * k, 0);
+      if (item.pos) w.position.fromArray(item.pos).multiplyScalar(k); else w.position.set(palmSide(item.bone) * CURL_R * k, KNUCKLE * k, 0);
       w.name = "held-weapon";
       // Shields stay on the arm. Blades, bows and staves leave a trail from the tip (+Y).
       w.userData.trail = !/shield/i.test(item.weapon);
@@ -1467,9 +1493,10 @@ export class Avatar {
   // `style === "hero"` plays the clip from the wind-up at a readable speed and lunges in.
   // Enemies keep the tight hitIn sync so their tells still land on time.
   attack(kind = "attack", hitIn = 0.15, move = kind, style = null) {
-    hitIn = Math.max(0.05, hitIn);
+    hitIn = Number.isFinite(hitIn) ? Math.max(0.05, hitIn) : 0.15;
     const hero = style === "hero";
     const big = hero && kind === "skill";
+    this.swingDelay = 0; this.swingT = 0; this.lunge = null;
     this.motion.inertialize(hero ? 0.14 : Math.min(0.2, Math.max(0.08, hitIn * 0.6)));
     const A = this.anim?.attacks;
     const named = A && (A[move] ? move : A[this.anim.alias[move]] ? this.anim.alias[move] : null);
@@ -1484,13 +1511,14 @@ export class Avatar {
     // the primary clip.
     if (clip === "attack" && !big && A.attack_alt && Math.random() < 0.5) clip = "attack_alt";
     if (!clip) {
-      // Built-in models and rigs without an attack clip: start the 0.3s swing so its strike
-      // (about 0.12s in) lands on the hit.
-      this.swingDelay = Math.max(0, hitIn - 0.12);
-      if (!this.swingDelay) this.swingT = 0.3;
-      if (hero) this.lunge = { t: 0, dur: 0.36, strike: 0.16, dist: big ? 0.7 : 0.45, pitch: big ? 0.26 : 0.16 };
-      this.motion.attack({ strikeIn: hitIn, end: hitIn + 0.2, big: kind === "skill", ranged: this.ranged, aim: 0 });
-      return { strikeIn: hitIn, dur: 0.4, big };
+      // Built-in models and rigs without an attack clip use a timed procedural swing.
+      const timing = fallbackTiming(hitIn);
+      this.swingDuration = timing.duration;
+      this.swingDelay = timing.delay;
+      this.swingT = this.swingDelay ? 0 : timing.duration;
+      this.lunge = hero ? { t: 0, dur: timing.end, delay: timing.delay, strike: hitIn, dist: big ? 0.7 : 0.45, pitch: big ? 0.26 : 0.16 } : null;
+      this.motion.attack({ strikeIn: hitIn, end: timing.end, big: kind === "skill", ranged: this.ranged, aim: 0, move });
+      return { strikeIn: hitIn, dur: timing.end, big };
     }
     const { full, strike } = A[clip];
     let speed, start, delay, end, strikeIn;
@@ -1522,7 +1550,7 @@ export class Avatar {
     const reach = this.closeGap(hero, big, move === "attack");
     if (hero) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: reach.dist, pitch: big ? 0.3 : 0.18 };
     else if (reach.dist > 0.05) this.lunge = { t: 0, dur: end, strike: strikeIn, dist: reach.dist, pitch: 0 };
-    this.motion.attack({ strikeIn, end, big: kind === "skill", ranged: this.ranged, aim: reach.aim });
+    this.motion.attack({ strikeIn, end, big: kind === "skill", ranged: this.ranged, aim: reach.aim, move });
     return { strikeIn, dur: end, big, clip: full.name };
   }
 
@@ -1582,8 +1610,11 @@ export class Avatar {
     if (!this.lunge) return;
     const L = this.lunge;
     L.t += dt;
-    const u = Math.min(1, L.t / L.dur);
-    const s = Math.min(0.86, Math.max(0.2, L.strike / L.dur));
+    const delay = L.delay || 0;
+    if (L.t < delay) return;
+    const duration = Math.max(0.001, L.dur - delay);
+    const u = Math.min(1, (L.t - delay) / duration);
+    const s = Math.min(0.98, Math.max(0.02, (L.strike - delay) / duration));
     let z, pitch;
     if (u < s) {
       const k = u / s;
@@ -1632,7 +1663,7 @@ export class Avatar {
   }
 
   update(dt, moving) {
-    if (!(dt > 0)) return;
+    if (!(dt > 0) || !Number.isFinite(dt)) return;
     if (this.rag) { this.rag.step(dt); this.cloth?.update(dt); this.updateFlash(dt); return; }
     this.tryUseGlb();
     this.time += dt;
@@ -1640,7 +1671,12 @@ export class Avatar {
     this.motion.lift = this.lift || 0;
     this.motion.restore();
     this.motion.track(dt, moving);
-    if (this.swingDelay > 0 && (this.swingDelay -= dt) <= 0) this.swingT = 0.3;
+    let swingDt = dt;
+    if (this.swingDelay > 0) {
+      const elapsed = Math.min(dt, this.swingDelay);
+      this.swingDelay -= elapsed; swingDt -= elapsed;
+      if (this.swingDelay <= 0) this.swingT = this.swingDuration;
+    }
     if (this.mixer) {
       this.blend(dt, moving);
       this.mixer.update(dt);
@@ -1651,13 +1687,17 @@ export class Avatar {
         for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }
       }
       // No attack clip: a quick forward lunge so attacks still read on screen.
-      if (!Object.keys(this.anim.attacks).length) this.body.rotation.x += this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
+      if (!Object.keys(this.anim.attacks).length && this.swingT > 0) {
+        const u = Math.max(0, 1 - this.swingT / (this.swingDuration || 0.3));
+        const phase = u < 0.4 ? u / 0.8 : 0.5 + (u - 0.4) / 1.2;
+        this.body.rotation.x += Math.sin(phase * Math.PI) * 0.35;
+      }
     } else if (this.parts) {
       const p = this.parts;
       this.walk += ((moving ? 1 : 0) - this.walk) * Math.min(1, dt * 8);
       const w = this.walk, cyc = t * (p.stride || 11);
       const swinging = this.swingT > 0;
-      const u = swinging ? 1 - this.swingT / 0.3 : 0;
+      const u = swinging ? 1 - this.swingT / (this.swingDuration || 0.3) : 0;
       // Wind up, strike, recover — so an attack reads as a swing and not a twitch.
       let swing = 0;
       if (swinging) {
@@ -1735,7 +1775,7 @@ export class Avatar {
     }
     this.motion.apply(dt);
     if (this.cloth) { if (this.detail && this.drape) this.cloth.update(dt); else this.cloth.rest(); }
-    if (this.swingT > 0) this.swingT -= dt;
+    if (this.swingT > 0) this.swingT = Math.max(0, this.swingT - swingDt);
     this.updateFlash(dt);
   }
 
