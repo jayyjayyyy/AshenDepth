@@ -88,7 +88,7 @@ public class Hud : VisualElement {
       }
       case "float": {
         if (floats.Count > 40) return;
-        var l = new Label(c.text) { pickingMode = PickingMode.Ignore }; l.AddToClassList("float"); l.style.color = c.style switch { "crit" => new Color(1, .84f, .25f), "hurt" => new Color(1, .3f, .25f), "heal" => new Color(.4f, 1, .5f), "mana" => new Color(.5f, .7f, 1), "gold" => new Color(1, .8f, .3f), "ember" => new Color(1, .55f, .25f), "info" => new Color(.85f, .8f, 1), _ => Color.white };
+        var l = new Label(c.text) { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform }; l.AddToClassList("float"); l.style.color = c.style switch { "crit" => new Color(1, .84f, .25f), "hurt" => new Color(1, .3f, .25f), "heal" => new Color(.4f, 1, .5f), "mana" => new Color(.5f, .7f, 1), "gold" => new Color(1, .8f, .3f), "ember" => new Color(1, .55f, .25f), "info" => new Color(.85f, .8f, 1), _ => Color.white };
         if (c.style == "crit") l.style.fontSize = 34; world.Add(l); floats.Add((l, Space3.At(c.a, c.r + 0.4) + Random.insideUnitSphere * 0.3f, 0)); break;
       }
     }
@@ -110,11 +110,11 @@ public class Hud : VisualElement {
     card.style.display = h.classId == "jester" ? DisplayStyle.Flex : DisplayStyle.None; card.count.text = G.p.hand.Count > 0 ? Data.Cards[G.p.hand[0]].name : "..."; card.count.style.fontSize = 15;
     var near = G.Nearby(); act.style.display = near == null ? DisplayStyle.None : DisplayStyle.Flex; doing = null; if (near is { } n) { act.text = n.label; doing = n.open != null ? () => boot.menus.Place(n.open) : n.act; }
     bannerT -= dt; banner.style.opacity = Mathf.Clamp01(bannerT * 2);
-    for (int i = floats.Count - 1; i >= 0; i--) { var (l, at, t) = floats[i]; t += dt; if (t > 1) { l.RemoveFromHierarchy(); floats.RemoveAt(i); continue; } floats[i] = (l, at, t); var q = OnScreen(at + Vector3.up * (t * 1.3f)); l.style.left = q.x - 20; l.style.top = q.y; l.style.opacity = 1 - t * t; }
+    for (int i = floats.Count - 1; i >= 0; i--) { var (l, at, t) = floats[i]; t += dt; if (t > 1) { l.RemoveFromHierarchy(); floats.RemoveAt(i); continue; } floats[i] = (l, at, t); var q = OnScreen(at + Vector3.up * (t * 1.3f)); l.style.translate = new Translate(q.x - 20, q.y); l.style.opacity = 1 - t * t; }
     foreach (var e in foeBars.Keys.Where(e => e.dead || !G.foes.Contains(e)).ToList()) { foeBars[e].RemoveFromHierarchy(); foeBars.Remove(e); }
     foreach (var e in G.foes) {
-      bool show = e != G.boss && e.hp < e.maxHp && e.down <= 0 && e.fade > 0.6; if (!foeBars.TryGetValue(e, out var b)) { if (!show) continue; b = foeBars[e] = Box("foebar", world); b.pickingMode = PickingMode.Ignore; Box("level", b).style.backgroundColor = new Color(.85f, .2f, .15f); }
-      b.visible = show; var q = OnScreen(Space3.At(e.pos, e.height * 1.35 + 0.3)); b.style.left = q.x; b.style.top = q.y; b[0].style.width = Length.Percent(Mathf.Clamp01((float)(e.hp / e.maxHp)) * 100);
+      bool show = e != G.boss && e.hp < e.maxHp && e.down <= 0 && e.fade > 0.6; if (!foeBars.TryGetValue(e, out var b)) { if (!show) continue; b = foeBars[e] = Box("foebar", world); b.usageHints = UsageHints.DynamicTransform; b.pickingMode = PickingMode.Ignore; Box("level", b).style.backgroundColor = new Color(.85f, .2f, .15f); }
+      b.visible = show; var q = OnScreen(Space3.At(e.pos, e.height * 1.35 + 0.3)); b.style.translate = new Translate(q.x - 30, q.y); b[0].style.width = Length.Percent(Mathf.Clamp01((float)(e.hp / e.maxHp)) * 100);
     }
     if ((mapT -= dt) <= 0) { mapT = 0.25f; DrawMap(); }
   }

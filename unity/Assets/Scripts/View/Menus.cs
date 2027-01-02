@@ -95,7 +95,7 @@ public class Menus : VisualElement {
     var rest = Rules.Available(H).Where(a => !H.slots.Contains(a)).ToList(); if (rest.Count > 0) { Text(p, "Put in the chosen place", "sub"); var r = Box(p, "wrap"); foreach (var id in rest) Skill(r, id, () => { Rules.EquipAbility(H, slot, id); Pause(); }); }
     foreach (var path in H.Class.tree.GroupBy(n => n.legendary ? -1 : n.branch).OrderBy(g => g.Key < 0 ? 99 : g.Key)) {
       Text(p, path.Key < 0 ? "Legendary" : H.Class.branches[(int)path.Key].name, "sub"); var row = Box(p, "wrap");
-      foreach (var n in path) { int rank = H.ranks.TryGetValue(n.id, out int v) ? v : 0; var why = Rules.WhyNot(H, n); Card(row, n.unlock != null ? "icons/" + n.unlock : null, $"{n.name}  {rank}/{n.maxRank}", n.desc + (why == null ? $"\nTap to learn{(n.cost > 1 ? $" ({n.cost} points)" : "")}" : why is "Maxed" or "No skill points" ? "" : $"\n{why}"), () => { Rules.Learn(H, n.id); G.Sound("level_up"); Pause(); }, why == null || rank > 0, rank > 0); }
+      foreach (var n in path) { int rank = H.ranks.TryGetValue(n.id, out int v) ? v : 0; var why = Rules.WhyNot(H, n); Card(row, n.unlock != null ? "icons/" + n.unlock : null, $"{n.name}  {rank}/{n.maxRank}", n.desc + (why == null ? $"\nTap to learn{(n.cost > 1 ? $" ({n.cost} points)" : "")}" : why is "Maxed" or "No skill points" ? "" : $"\n{why}"), () => { if (Rules.Learn(H, n.id)) G.Sound("level_up"); Pause(); }, why == null || rank > 0, rank > 0); }
     }
   }
   string About(Item it) {
@@ -177,8 +177,9 @@ public class Menus : VisualElement {
   void Shrine() { var d = G.Deal; bool pact = Data.Shrines.ContainsKey(G.shrineId); var p = Panel("shrine", d.name, Close, "slim"); Text(p, d.deal ?? d.desc); Text(p, pact ? "A pact lasts until you next rest at a bonfire." : "A one-time offering.", "dim"); var r = Box(p, "row"); Btn(r, "Walk away", Close); Btn(r, pact ? "Accept the pact" : "Make the offering", () => { Close(); G.AcceptDeal(); }, "main"); }
   public void Relics(List<string> choices) { var p = Panel("relics", "Choose a relic", null); Text(p, "It lasts for the rest of this run.", "dim"); var r = Box(p, "wrap"); foreach (var id in choices) Card(r, null, Data.Relics[id].name, Data.Relics[id].desc, () => { Close(); G.TakeRelic(id); }); }
 
+  public void Fell() { Record(); if (H.mode == null) { Saves.Feat($"best {H.classId}:{H.difficulty}", G.floor, true); Saves.Died(H, G.floor); } }
   public void Death() {
-    Record(); if (H.mode == null) { Saves.Feat($"best {H.classId}:{H.difficulty}", G.floor, true); Saves.Died(H, G.floor); } var h = H; var r = h.run; var p = Panel("dead", "You died", null, "slim"); Text(p, $"Killed by {r.killer} on floor {G.floor}"); if (h.mode != null) Text(p, $"Score {Score():0}. Best {Saves.Count("score " + h.mode):0}.", "sub");
+    var h = H; var r = h.run; var p = Panel("dead", "You died", null, "slim"); Text(p, $"Killed by {r.killer} on floor {G.floor}"); if (h.mode != null) Text(p, $"Score {Score():0}. Best {Saves.Count("score " + h.mode):0}.", "sub");
     Text(p, $"Time {(int)(r.time / 60)}m {(int)(r.time % 60)}s\nEnemies slain {r.kills}\nBosses {r.bosses}\nBest streak {r.bestStreak}\nGold {r.gold:0}\nEmbers {r.embers:0}", "dim"); var fire = h.mode == null ? Saves.Bonfire : null;
     if (fire != null) Btn(p, $"Return to the bonfire on floor {fire.floor}", () => boot.Play(fire), "main"); Btn(p, "Title screen", Title, fire == null ? "main" : "");
   }

@@ -19,7 +19,7 @@ public class Actor {
   static readonly Dictionary<string, (GameObject body, AnimationClip[] clips)> files = new();
   readonly GameObject go; readonly Renderer[] skins; readonly Material[][] own; readonly Dictionary<string, Move> moves = new();
   PlayableGraph graph; AnimationMixerPlayable mixer; MaterialPropertyBlock block; Color tint; string tinted; readonly float height; readonly Cloth cloth; readonly List<TrailRenderer> trails = new();
-  string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, attackHit, flashT, deadT = -1, clock = Random.value * 5; int swings, flashes; Color flash; bool ghost;
+  string attack; float attackT, attackAt, attackWait, attackSpeed, attackEnd, attackHit, flashT, deadT = -1, clock = Random.value * 5; int swings, flashes; Color flash; bool ghost, seen = true;
 
   public Actor(Body b) {
     if (!files.TryGetValue(b.model, out var f)) files[b.model] = f = (Resources.Load<GameObject>($"web/models/{b.model}"), Resources.LoadAll<AnimationClip>($"web/models/{b.model}"));
@@ -49,7 +49,9 @@ public class Actor {
   }
   void Paint(Color c) { foreach (var s in skins) { if (c == Color.white) s.SetPropertyBlock(null); else { block.SetColor(Tint, c); s.SetPropertyBlock(block); } } }
 
-  public void Show(Body b, float dt) {
+  // near: on the screen or just off it. Everyone else on the floor keeps their place but isn't posed or drawn; that's most of them.
+  public void Show(Body b, float dt, bool near = true) {
+    if (near != seen) { seen = near; foreach (var s in skins) s.enabled = near; }
     bool down = b is Enemy { down: > 0 };
     var turn = Space3.Face(b.yaw); if (down) turn *= Quaternion.Euler(-80, 0, 0);
     go.transform.SetPositionAndRotation(Space3.At(b.pos, b.lift), Quaternion.Slerp(go.transform.rotation, turn, 1 - Mathf.Exp(-14 * dt)));
@@ -59,8 +61,8 @@ public class Actor {
     if (b.tint != tinted) Dye(b.tint);
     if (flashT > 0) { flashT -= dt; Paint(flashT > 0 ? Color.Lerp(tint, flash + tint, flashT / 0.12f) : tint); }
     if (b.fade < 0.6 != ghost) { ghost = !ghost; for (int i = 0; i < skins.Length; i++) skins[i].sharedMaterials = ghost ? own[i].Select(_ => Fx.Ghost).ToArray() : own[i]; }
-    Pose(down ? null : b.moving ? "run" : "idle", dt); bool swing = attack != null && attackT > attackHit - 0.2f && attackT < attackHit + 0.14f; foreach (var t in trails) t.emitting = swing;
-    if (cloth.Any && dt > 0) cloth.Swing(dt, !down && !ghost && skins.Any(r => r.isVisible));
+    if (near) Pose(down ? null : b.moving ? "run" : "idle", dt); bool swing = near && attack != null && attackT > attackHit - 0.2f && attackT < attackHit + 0.14f; foreach (var t in trails) t.emitting = swing;
+    if (cloth.Any && dt > 0) cloth.Swing(dt, near && !down && !ghost && skins.Any(r => r.isVisible));
   }
   // Speeds the clip up or slows it down so the blow lands exactly when the simulation says it does.
   void Strike(string how, float hitIn) {
@@ -75,7 +77,7 @@ public class Actor {
     string on = attack ?? (want != null && moves.ContainsKey(want) ? want : "idle"); float blend = 1 - Mathf.Exp(-(attack != null ? 22 : 11) * dt), sum = 0; int i = 0;
     foreach (var (name, m) in moves) { m.weight += ((name == on ? 1 : 0) - m.weight) * blend; sum += m.weight; }
     foreach (var (name, m) in moves) {
-      m.play.SetTime(name == attack ? Mathf.Min(m.length, attackAt + Mathf.Max(0, attackT - attackWait) * attackSpeed) : name.StartsWith("attack") || name == "skill" ? m.play.GetTime() : clock % m.length);
+      m.play.SetTime(name == attack ? Mathf.Min(m.length, attackAt + Mathf.Max(0, attackT - attackWait) * attackSpeed) : name is "attack" or "attack_alt" or "skill" ? m.play.GetTime() : clock % m.length);
       mixer.SetInputWeight(i++, sum > 0 ? m.weight / sum : 0);
     }
     graph.Evaluate();
@@ -94,9 +96,9 @@ public class Actor {
 // Keeps a model on screen for every body in the simulation.
 public class Actors {
   readonly Dictionary<int, Actor> shown = new(); readonly List<Actor> dying = new();
-  public void Show(IEnumerable<Body> bodies, float dt) {
-    var live = new HashSet<int>();
-    foreach (var b in bodies) { live.Add(b.key); if (!shown.TryGetValue(b.key, out var a)) shown[b.key] = a = new Actor(b); a.Show(b, dt); }
+  public void Show(IEnumerable<Body> bodies, float dt, Camera eye) {
+    var live = new HashSet<int>(); bool Near(Body b) { var v = eye.WorldToViewportPoint(Space3.At(b.pos)); return v.z > 0 && v.x > -0.15f && v.x < 1.15f && v.y > -0.5f && v.y < 1.15f; } // a margin for tall ones and wide swings
+    foreach (var b in bodies) { live.Add(b.key); if (!shown.TryGetValue(b.key, out var a)) shown[b.key] = a = new Actor(b); a.Show(b, dt, Near(b)); }
     foreach (int key in shown.Keys.Where(k => !live.Contains(k)).ToList()) { dying.Add(shown[key]); shown.Remove(key); }
     dying.RemoveAll(a => { if (!a.Die(dt)) return false; a.Remove(); return true; });
   }

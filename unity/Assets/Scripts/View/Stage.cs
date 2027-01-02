@@ -6,7 +6,7 @@ using UnityEngine;
 public class Stage {
   const float High = 3.2f; const int Lights = 6; // phones manage a handful of lamps, so they follow the torches nearest to you
   Transform root; Game g; GameObject gates, challengeGates; readonly Dictionary<int, GameObject> secret = new(); // by Floor.Secret
-  readonly List<Vector3> torches = new(); readonly List<Light> lamps = new(); readonly Dictionary<Prop, GameObject> shown = new(); readonly Light lantern;
+  readonly List<Vector3> torches = new(); readonly List<Light> lamps = new(); readonly Dictionary<Prop, (GameObject go, Light lamp)> shown = new(); readonly Light lantern;
   static readonly Dictionary<string, GameObject> files = new(); static readonly (int x, int y)[] Four = { (1, 0), (-1, 0), (0, 1), (0, -1) };
 
   public Stage() {
@@ -66,8 +66,8 @@ public class Stage {
     for (; n < Lights; n++) lamps[n].enabled = false;
     void Slide(GameObject door, List<Tile> tiles) { if (tiles.Count > 0) door.transform.position = Vector3.MoveTowards(door.transform.position, g.level.IsWall(Level.Center(tiles[0])) ? Vector3.zero : Vector3.down * 3.4f, dt * 9); }
     Slide(gates, g.map.gates); Slide(challengeGates, g.map.challengeGates); foreach (var (k, go) in secret) go.SetActive(g.level.Shown(k));
-    foreach (var p in g.props) { if (!shown.TryGetValue(p, out var go)) shown[p] = go = Place(p); Move(p, go, dt); }
-    foreach (var p in shown.Keys.Where(k => !g.props.Contains(k)).ToList()) { Object.Destroy(shown[p]); shown.Remove(p); }
+    foreach (var p in g.props) { if (!shown.TryGetValue(p, out var s)) { var go = Place(p); shown[p] = s = (go, go.GetComponentInChildren<Light>()); } Move(p, s.go, s.lamp, dt); }
+    if (shown.Count > g.props.Count) foreach (var p in shown.Keys.Where(k => !g.props.Contains(k)).ToList()) { Object.Destroy(shown[p].go); shown.Remove(p); }
   }
   GameObject Place(Prop p) {
     var at = Space3.At(p.pos);
@@ -83,9 +83,9 @@ public class Stage {
     }
     return go;
   }
-  void Move(Prop p, GameObject go, float dt) {
+  void Move(Prop p, GameObject go, Light l, float dt) {
     bool lit = p.kind switch { "stairs" => p.on || g.bossDead, "bonfire" or "cursed" => true, "shrine" or "trial" => !p.used, _ => p.on };
-    if (go.GetComponentInChildren<Light>() is { } l && l) { l.intensity = Mathf.MoveTowards(l.intensity, lit ? p.kind == "bonfire" ? 40 : 14 : p.kind == "vent" ? (float)p.t * 5 : 0, dt * 60); l.enabled = l.intensity > 0 && (go.transform.position - lantern.transform.position).sqrMagnitude < 500; } // only the lamps you could see
+    if (l) { l.intensity = Mathf.MoveTowards(l.intensity, lit ? p.kind == "bonfire" ? 40 : 14 : p.kind == "vent" ? (float)p.t * 5 : 0, dt * 60); l.enabled = l.intensity > 0 && (go.transform.position - lantern.transform.position).sqrMagnitude < 500; } // only the lamps you could see
     switch (p.kind) {
       case "seal": go.transform.position = Space3.At(p.pos, Mathf.MoveTowards(go.transform.position.y, p.on ? -High / 2 - 0.3f : High / 2, dt * 2.2f)); break;
       case "note": case "portal": go.transform.Rotate(0, dt * (p.on ? 240 : 40), 0); break;

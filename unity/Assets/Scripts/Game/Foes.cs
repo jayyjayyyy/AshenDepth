@@ -9,7 +9,7 @@ public class Enemy : Body {
   // kind: mob, mini or boss
   public double hp, maxHp, atk, armor, speed, xp, shield; public double[] gold;
   public bool isBoss, big, golden, summoned, aggro, asleep, dead, enraged, rose, hitYou, frost, shrine, trial, free, chains = true; // free: worth nothing (blew itself up)
-  public double t, cd, tick, stun, slow, root, poison, poisonDps, mark, confused, down, hitT = -99, weakT, weakCd = 4.5, wander, summonT, lungeCd, pullCd = 8, arenaT = 6, tide, pace = 1, enrageAt = 0.5; public int next;
+  public double t, cd, tick, poisonT, stun, slow, root, poison, poisonDps, mark, confused, down, hitT = -99, weakT, weakCd = 4.5, wander, summonT, lungeCd, pullCd = 8, arenaT = 6, tide, pace = 1, enrageAt = 0.5; public int next;
   public V dir, leapFrom, leapTo, blow = new(0, 1); public V? stroll; public double[] lines; public string[] patterns; public Ally taunt, foe; public Enemy summoner; public Puzzle puzzle;
 }
 
@@ -56,14 +56,14 @@ public partial class Game {
     foreach (var e in foes.ToList()) {
       if (e.dead) continue;
       e.stun -= dt; e.root -= dt; e.slow -= dt; e.mark -= dt; e.weakT -= dt; e.moving = false;
-      if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; if ((e.tick += dt) > 0.5 && e.state != "spin") { e.tick = 0; e.Flash(0x5aff3a); } if (e.hp <= 0) { Kill(e); continue; } }
+      if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; if ((e.poisonT += dt) > 0.5) { e.poisonT = 0; e.Flash(0x5aff3a); } if (e.hp <= 0) { Kill(e); continue; } }
       if (e.down > 0) { if ((e.down -= dt) <= 0) { e.hp = e.maxHp * 0.45; e.aggro = true; e.cd = 0.6; Float(e.pos, "It rises!", "info", e.height); } continue; }
       if (asc["enemyRegen"] > 0 && time - e.hitT > 4) e.hp = Math.Min(e.maxHp, e.hp + e.maxHp * asc["enemyRegen"] * dt);
       if (e.big && hero.classId == "archer" && e.aggro && (e.weakCd -= dt) <= 0) { e.weakCd = 9; e.weakT = 3; Float(e.pos, "Weak point!", "info", e.height); }
       if (!e.asleep && e.stun <= 0) {
         double d = e.pos.To(p.pos);
         if (!e.aggro && p.invisible <= 0 && d < 12 && level.Sees(e.pos, p.pos)) { e.aggro = true; Sound((e.big ? "boss" : e.def.id) + "_aggro", e.pos); }
-        if (!e.big) { e.taunt = allies.Where(a => a.Alive && a.def.taunt > 0 && a.pos.To(e.pos) < a.def.taunt && level.Sees(e.pos, a.pos)).OrderBy(a => a.pos.To(e.pos)).FirstOrDefault(); if (e.taunt != null) e.aggro = true; }
+        if (!e.big) { e.taunt = Closest(e.pos, 0); if (e.taunt != null) e.aggro = true; }
         double speed = e.root > 0 ? 0 : e.speed * (e.slow > 0 ? 0.5 : 1);
         e.moving = e.confused > 0 ? Confused(e, dt, speed) : e.big ? BossThinks(e, dt, d, speed) : MobThinks(e, dt, d, speed);
         if (p.dead) return; if (e.dead) continue;
@@ -72,6 +72,12 @@ public partial class Game {
       foreach (var o in foes) if (o != e && o.down <= 0) { var d = e.pos - o.pos; double min = e.r + o.r, l = d.Length; if (l < min && l > 0.001) level.Move(ref e.pos, d.Unit * ((min - l) / 2), e.r); }
       var off = e.pos - p.pos; if (off.Length < e.r + p.r && off.Length > 0.001) level.Move(ref e.pos, off.Unit * (e.r + p.r - off.Length), e.r);
     }
+  }
+  // The nearest summon in sight. range 0: one whose taunt reaches this far. A plain loop, because every enemy asks in every frame.
+  Ally Closest(V from, double range) {
+    Ally best = null; double near = double.MaxValue;
+    foreach (var a in allies) { double d = a.pos.To(from); if (a.Alive && d < near && d < (range > 0 ? range : a.def.taunt) && level.Sees(from, a.pos)) { best = a; near = d; } }
+    return best;
   }
   static Ally Target(Enemy e) => e.taunt is { Alive: true } ? e.taunt : e.foe is { Alive: true } ? e.foe : null;
   bool Chase(Enemy e, double dt, double speed, double d) {
@@ -102,7 +108,7 @@ public partial class Game {
     bool Strike(double wind, string state = "windup", string how = "attack") { e.state = state; e.t = wind; e.Swing(how, wind); Sound(k.id + "_attack", e.pos); return false; }
     switch (k.ai) {
       case "melee": {
-        if (e.state != "windup") e.foe = e.taunt ?? allies.Where(a => a.Alive && a.pos.To(e.pos) < Math.Min(d - 1.5, 8) && level.Sees(e.pos, a.pos)).OrderBy(a => a.pos.To(e.pos)).FirstOrDefault();
+        if (e.state != "windup") e.foe = e.taunt ?? Closest(e.pos, Math.Min(d - 1.5, 8));
         var ally = Target(e); double reach = k.range + e.r, at = ally != null ? ally.pos.To(e.pos) : d;
         if (e.state == "windup") {
           if ((e.t -= dt) > 0) return false;

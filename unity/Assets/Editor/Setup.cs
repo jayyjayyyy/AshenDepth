@@ -74,10 +74,15 @@ public static class Setup {
   }
 }
 
-// Roughness and normal maps hold numbers, not colors. Nobody sees a roughness map itself, so half size is enough.
+// Roughness and normal maps hold numbers, not colors. Half size is enough for both: nobody is more than a few hundred pixels tall.
 class Pictures : AssetPostprocessor {
   void OnPreprocessTexture() {
     if (!assetPath.Contains("/pictures/") || !assetPath.Contains("_data.")) return;
-    var t = (TextureImporter)assetImporter; t.sRGBTexture = false; if (assetPath.Contains("_rough_")) t.maxTextureSize = 512;
+    var t = (TextureImporter)assetImporter; t.sRGBTexture = false; t.maxTextureSize = 512;
+  }
+  // Music stays compressed and is unpacked as it plays, so a fight doesn't start with a pause.
+  void OnPreprocessAudio() {
+    if (!assetPath.Contains("/music/")) return;
+    var a = (AudioImporter)assetImporter; var how = a.defaultSampleSettings; how.loadType = AudioClipLoadType.CompressedInMemory; a.defaultSampleSettings = how;
   }
 }
