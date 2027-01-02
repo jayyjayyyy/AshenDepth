@@ -1,4 +1,4 @@
-// Runs in the browser for tools/unity-assets.mjs. Each function returns one file as base64.
+// Runs in the browser for tools/unity-assets.mjs. Models come back as glTF, everything else as base64.
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { Avatar, ensureModels } from "../src/game/models.js";
@@ -8,9 +8,9 @@ import { sfx, SOUND_NAMES } from "../src/game/sfx.js";
 import { Music } from "../src/game/music.js";
 
 const base64 = (buf) => new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.readAsDataURL(new Blob([buf])); });
-const glb = async (root, animations = []) => {
+const gltf = async (root, animations = []) => {
   root.traverse((o) => { if (o.isMesh) for (const k in o.material) if (o.material[k]?.isTexture) o.material[k].userData.mimeType = o.material.transparent || o.material.alphaTest ? "image/png" : "image/jpeg"; });
-  return base64(await new GLTFExporter().parseAsync(root, { binary: true, animations, maxTextureSize: 1024 }));
+  return new GLTFExporter().parseAsync(root, { animations, maxTextureSize: 1024 });
 };
 
 // One metre tall, feet on the floor, weapons in hand. An attack's name ends in the moment its blow lands: "attack@0.53".
@@ -25,9 +25,9 @@ export async function model(key) {
   body.traverse((o) => { if (o.isMesh) o.material.emissiveIntensity = Math.min(1, o.material.emissiveIntensity); });
   // A wrapper keeps every clip's path the same however many things sit beside the body.
   const root = new THREE.Scene(); body.name ||= "body"; root.add(body); const mark = new THREE.Object3D(); mark.name = "mark"; root.add(mark);
-  return glb(root, clips);
+  return gltf(root, clips);
 }
-export async function prop(key) { const s = new THREE.Scene(), m = (await loadProp(key)).clone(); m.name = "body"; s.add(m); return glb(s); }
+export async function prop(key) { const s = new THREE.Scene(), m = (await loadProp(key)).clone(); m.name = "body"; s.add(m); return gltf(s); }
 
 export async function stone() {
   const t = textures(), all = {};

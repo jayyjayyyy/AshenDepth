@@ -20,6 +20,7 @@ public static class Setup {
     bool fresh = !GraphicsSettings.defaultRenderPipeline; Graphics(); Textures(); Stone();
     if (fresh) AssetDatabase.ImportAsset(Res + "web", ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate); // models imported before the pipeline was set have materials it can't draw
     var panel = Asset<PanelSettings>(Res + "Panel.asset"); panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Res + "ui.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1280, 720); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = 1; EditorUtility.SetDirty(panel);
+    foreach (var model in Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories)) if (AssetDatabase.LoadAllAssetsAtPath(model).OfType<Texture2D>().Any() || !AssetDatabase.GetDependencies(model).Any(d => d.Contains("/pictures/"))) throw new Exception($"{model} isn't using the compressed files in web/pictures.");
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");
     var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>(); cam.gameObject.AddComponent<AudioListener>(); cam.fieldOfView = 48; cam.nearClipPlane = 1; cam.farClipPlane = 60; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.016f, .012f, .014f); cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
@@ -62,4 +63,9 @@ public static class Setup {
     var done = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene }, target = BuildTarget.Android, targetGroup = BuildTargetGroup.Android, locationPathName = "Build/AshenDepthsUnity.apk", options = BuildOptions.CompressWithLz4HC });
     if (done.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) throw new Exception($"Build failed with {done.summary.totalErrors} errors");
   }
+}
+
+// Roughness and normal maps hold numbers, not colors.
+class Pictures : AssetPostprocessor {
+  void OnPreprocessTexture() { if (assetPath.Contains("/pictures/") && assetPath.Contains("_data.")) ((TextureImporter)assetImporter).sRGBTexture = false; }
 }

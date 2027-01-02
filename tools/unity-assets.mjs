@@ -12,6 +12,16 @@ import { createServer } from "vite";
 
 const out = "unity/Assets/Resources/web", only = process.argv.slice(2);
 const put = async (file, data) => { const f = path.join(out, file); await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, data); };
+// Unity compresses a picture only when it's a file of its own, not when it sits inside the model.
+// "_data" marks the ones that hold numbers, not colors (see Setup.cs).
+const putModel = async (file, gltf) => {
+  const data = new Set(gltf.materials.flatMap((m) => [m.normalTexture, m.pbrMetallicRoughness?.metallicRoughnessTexture, m.occlusionTexture]).filter(Boolean).map((t) => gltf.textures[t.index].source));
+  for (const [i, img] of (gltf.images ?? []).entries()) {
+    const [head, body] = img.uri.split(","), name = `${path.basename(file, ".gltf")}_${i}${data.has(i) ? "_data" : ""}.${head.includes("png") ? "png" : "jpg"}`;
+    await put(`pictures/${name}`, Buffer.from(body, "base64")); gltf.images[i] = { uri: `../pictures/${name}` };
+  }
+  await put(file, JSON.stringify(gltf));
+};
 if (!only.length) await rm(out, { recursive: true, force: true });
 
 const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: "error" });
@@ -26,9 +36,9 @@ try {
 
   const { models } = JSON.parse(await readFile("public/models/manifest.json"));
   const props = (await readdir("public/models/props")).filter((f) => f.endsWith(".glb")).map((f) => f.slice(0, -4));
-  for (const key of Object.keys(models)) if (!only.length || only.includes(key)) await put(`models/${key}.glb`, Buffer.from(await run("model", key), "base64"));
+  for (const key of Object.keys(models)) if (!only.length || only.includes(key)) await putModel(`models/${key}.gltf`, await run("model", key));
   if (!only.length) {
-    for (const key of props) await put(`props/${key}.glb`, Buffer.from(await run("prop", key), "base64"));
+    for (const key of props) await putModel(`props/${key}.gltf`, await run("prop", key));
     for (const [name, png] of Object.entries(await run("stone"))) await put(`textures/${name}.png`, Buffer.from(png, "base64"));
     for (const name of await run("soundNames")) await put(`sounds/${name}.wav`, Buffer.from(await run("sound", name), "base64"));
     for (const mood of ["calm", "boss", "enraged"]) await put(`music/${mood}.wav`, Buffer.from(await run("music", mood), "base64"));
