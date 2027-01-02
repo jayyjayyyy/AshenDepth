@@ -71,7 +71,7 @@ public class Hud : VisualElement {
     switch (c.kind) {
       case "banner": title.text = c.text; under.text = c.sub; bannerT = 3.2f; break;
       case "say": case "loot": {
-        var l = new Label(c.kind == "loot" ? "Found " + c.text : c.text); l.AddToClassList("say"); if (c.kind == "loot" && ColorUtility.TryParseHtmlString(Data.Rarities[c.style].color, out var tone)) l.style.color = tone; else if (c.style == "gold") l.style.color = new Color(1, .82f, .3f);
+        var l = new Label(c.kind == "loot" ? "Found " + c.text : c.text) { pickingMode = PickingMode.Ignore }; l.AddToClassList("say"); if (c.kind == "loot" && ColorUtility.TryParseHtmlString(Data.Rarities[c.style].color, out var tone)) l.style.color = tone; else if (c.style == "gold") l.style.color = new Color(1, .82f, .3f);
         if (says.childCount > 2) says.RemoveAt(0); says.Add(l); l.schedule.Execute(l.RemoveFromHierarchy).StartingIn(3400); break;
       }
       case "float": {
@@ -81,7 +81,7 @@ public class Hud : VisualElement {
       }
     }
   }
-  Vector2 OnScreen(Vector3 at) => RuntimePanelUtils.CameraTransformWorldToPanel(panel, at, boot.eye);
+  Vector2 OnScreen(Vector3 at) => world.WorldToLocal(RuntimePanelUtils.CameraTransformWorldToPanel(panel, at, boot.eye));
   static void Fill(VisualElement bar, double k, string text) { bar[0].style.width = Length.Percent(Mathf.Clamp01((float)k) * 100); ((Label)bar[1]).text = text; }
 
   public void Refresh(float dt) {
@@ -115,5 +115,5 @@ public class Hud : VisualElement {
     foreach (var e in G.foes) if (e.golden) Dot(e.pos, new Color32(255, 210, 60, 255), 1); else if (Seen(e.pos) && e.aggro) Dot(e.pos, new Color32(230, 60, 50, 255));
     Dot(G.p.pos, new Color32(255, 255, 255, 255), 1); picture.SetPixels32(px); picture.Apply(); map.MarkDirtyRepaint();
   }
-  public void Clear() { world.Clear(); floats.Clear(); foeBars.Clear(); says.Clear(); map.RemoveFromClassList("bigmap"); }
+  public void Wipe() { world.Clear(); floats.Clear(); foeBars.Clear(); says.Clear(); map.RemoveFromClassList("bigmap"); }
 }

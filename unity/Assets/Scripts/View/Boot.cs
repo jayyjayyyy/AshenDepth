@@ -20,7 +20,7 @@ public class Boot : MonoBehaviour {
     hud.style.display = DisplayStyle.Flex; menus.Close(); game.Start(h); hud.Focus();
   }
   public void Leave() { if (game != null) Clean(); game = null; hud.style.display = DisplayStyle.None; }
-  void Clean() { actors.Clear(); fx.Clear(); hud.Clear(); }
+  void Clean() { actors.Clear(); fx.Clear(); hud.Wipe(); }
 
   void Cue(Cue c) {
     switch (c.kind) {
@@ -34,7 +34,7 @@ public class Boot : MonoBehaviour {
   }
 
   void Update() {
-    if (Screen.safeArea != safe) { safe = Screen.safeArea; float k = 720f / Screen.height; root.style.paddingLeft = safe.x * k; root.style.paddingRight = (Screen.width - safe.xMax) * k; root.style.paddingTop = (Screen.height - safe.yMax) * k; root.style.paddingBottom = safe.y * k; }
+    if (Screen.safeArea != safe) { safe = Screen.safeArea; float k = 720f / Screen.height; foreach (var e in new VisualElement[] { hud, menus }) { e.style.left = safe.x * k; e.style.right = (Screen.width - safe.xMax) * k; e.style.top = (Screen.height - safe.yMax) * k; e.style.bottom = safe.y * k; } } // keep clear of the camera notch
     if (game == null) return; float dt = Mathf.Min(Time.deltaTime, 0.05f);
     if (!menus.Open) { hud.Steer(); game.Update(dt); if (game == null) return; }
     else dt = 0;

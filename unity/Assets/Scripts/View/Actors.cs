@@ -24,12 +24,13 @@ public class Actor {
   public Actor(Body b) {
     if (!files.TryGetValue(b.model, out var f)) files[b.model] = f = (Resources.Load<GameObject>($"web/models/{b.model}"), Resources.LoadAll<AnimationClip>($"web/models/{b.model}"));
     go = f.body ? Object.Instantiate(f.body) : GameObject.CreatePrimitive(PrimitiveType.Capsule); go.name = b.model;
-    skins = go.GetComponentsInChildren<Renderer>(); own = skins.Select(s => s.sharedMaterials).ToArray();
+    skins = go.GetComponentsInChildren<Renderer>(); own = skins.Select(s => s.sharedMaterials).ToArray(); foreach (var s in skins) if (s is SkinnedMeshRenderer m) m.updateWhenOffscreen = true; // their rest-pose bounds can be off, which would hide them
     height = (float)b.height; swings = b.swings; flashes = b.flashes; block = new MaterialPropertyBlock();
     tint = b.tint switch { null => Color.white, "golden" => new Color(3, 2.1f, .5f), "ash" => new Color(.6f, .45f, .38f), "risen" => new Color(.66f, .94f, .77f), "broken" => new Color(.6f, .6f, .7f), "swift" => new Color(1.3f, 1.3f, .6f), "explosive" => new Color(1.7f, .8f, .4f), "vampiric" => new Color(1.6f, .5f, .6f), "shielded" => new Color(.6f, .9f, 1.7f), _ => new Color(.8f, .7f, 1) };
     Paint(tint);
     if (f.clips.Length == 0) return;
-    var animator = go.GetComponent<Animator>(); if (!animator) animator = go.AddComponent<Animator>(); animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+    var animator = go.GetComponentInChildren<Animator>(true); if (!animator) animator = go.AddComponent<Animator>(); // the importer puts it where the clips' paths start
+    animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
     graph = PlayableGraph.Create(b.model); graph.SetTimeUpdateMode(DirectorUpdateMode.Manual); mixer = AnimationMixerPlayable.Create(graph, f.clips.Length);
     for (int i = 0; i < f.clips.Length; i++) {
       var c = f.clips[i]; var name = c.name.Split('@'); var m = new Move { play = AnimationClipPlayable.Create(graph, c), length = c.length, strike = name.Length > 1 ? float.Parse(name[1], System.Globalization.CultureInfo.InvariantCulture) : 0 };

@@ -18,9 +18,9 @@ public class Fx {
 
   public Fx() {
     sparks = new GameObject("Sparks").AddComponent<ParticleSystem>(); sparks.transform.SetParent(root, false); sparks.Stop();
-    var main = sparks.main; main.loop = false; main.playOnAwake = false; main.maxParticles = 600; main.gravityModifier = 0.9f; main.simulationSpace = ParticleSystemSimulationSpace.World;
+    var main = sparks.main; main.loop = true; main.maxParticles = 600; main.gravityModifier = 0.9f; main.simulationSpace = ParticleSystemSimulationSpace.World;
     var emission = sparks.emission; emission.enabled = false; var fade = sparks.sizeOverLifetime; fade.enabled = true; fade.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, 0));
-    sparks.GetComponent<ParticleSystemRenderer>().sharedMaterial = Make(1, Soft);
+    sparks.GetComponent<ParticleSystemRenderer>().sharedMaterial = Make(1, Soft); sparks.Play();
   }
 
   // A flat slice of a ring, one metre in radius, centred on +Z. inner is the hole (0 = a full disc).

@@ -17,7 +17,8 @@ public static class Setup {
   [MenuItem("Ashen Depths/Set up")]
   public static void Prepare() {
     if (!Directory.Exists(Res + "web")) throw new Exception("No art yet. Run `npm run unity:assets` in the repo first.");
-    Graphics(); Textures(); Stone();
+    bool fresh = !GraphicsSettings.defaultRenderPipeline; Graphics(); Textures(); Stone();
+    if (fresh) AssetDatabase.ImportAsset(Res + "web", ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate); // models imported before the pipeline was set have materials it can't draw
     var panel = Asset<PanelSettings>(Res + "Panel.asset"); panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Res + "ui.tss"); panel.scaleMode = PanelScaleMode.ScaleWithScreenSize; panel.referenceResolution = new Vector2Int(1280, 720); panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight; panel.match = 1; EditorUtility.SetDirty(panel);
     var old = AssetDatabase.FindAssets("t:AnimationClip", new[] { Res + "web" }).SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g))).OfType<AnimationClip>().FirstOrDefault(c => c.legacy);
     if (old) throw new Exception($"{old.name} was imported as a Legacy clip; the game needs Mecanim clips. Check the glTF import settings.");

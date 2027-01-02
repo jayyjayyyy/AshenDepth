@@ -19,7 +19,7 @@ public class Stage {
   }
 
   public void Build(Game game) {
-    g = game; if (root) Object.Destroy(root.gameObject); root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); gates = challengeGates = crackRoom = null;
+    g = game; if (root) { Object.Destroy(root.gameObject); Resources.UnloadUnusedAssets(); } root = new GameObject("Floor").transform; torches.Clear(); shown.Clear(); gates = challengeGates = crackRoom = null;
     var m = g.map; var rng = new System.Random((int)(g.seed % 1000000) + m.number); var theme = g.theme != null ? Data.Themes[g.theme] : null; var stone = theme != null ? Space3.Rgb((uint)theme.stone) : Color.white;
     RenderSettings.ambientLight = m.rest ? new Color(.34f, .27f, .22f) : new Color(.2f, .19f, .23f);
     Material Mat(string name, Color c) { var mat = new Material(Resources.Load<Material>("Stone/" + name)); mat.SetColor("_BaseColor", c * stone); return mat; }
