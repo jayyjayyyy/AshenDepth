@@ -42,7 +42,7 @@ public static class Setup {
   // Models imported before the pipeline was set have materials it can't draw: they'd be invisible. glTFast also remembers
   // the first pipeline it saw, so importing them again isn't enough until it forgets.
   static void Models() {
-    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => !AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph") && AssetDatabase.GetAssetPath(m.GetTexture("baseColorTexture")).Contains("/pictures/"))).ToArray();
+    AssetDatabase.SaveAssets(); string[] Blank() => Directory.GetFiles(Res + "web", "*.gltf", SearchOption.AllDirectories).Where(f => { var all = AssetDatabase.LoadAllAssetsAtPath(f).OfType<Material>().ToArray(); return !all.All(m => AssetDatabase.GetAssetPath(m.shader).EndsWith(".shadergraph")) || !all.Any(m => m.GetTexture("baseColorTexture") is { } t && AssetDatabase.GetAssetPath(t).Contains("/pictures/")); }).ToArray();
     var blank = Blank(); if (blank.Length == 0) return;
     foreach (var type in new[] { "RenderPipelineUtils", "Materials.MaterialGenerator" }) Type.GetType($"GLTFast.{type}, glTFast", true).GetMethod("ResetStaticsOnLoad", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
     foreach (var f in blank) AssetDatabase.ImportAsset(f, ImportAssetOptions.ForceUpdate);
