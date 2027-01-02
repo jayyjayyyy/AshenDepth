@@ -94,7 +94,7 @@ jobs:
             trap "\"$client\" --return-ulf || true" EXIT
             unity-editor -batchmode -nographics -quit -projectPath . -buildTarget Android -executeMethod Setup.Android -logFile -'
       - if: steps.account.outputs.ready
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: AshenDepthsUnity-apk
+          archive: false # the .apk itself, not a zip
           path: unity/Build/AshenDepthsUnity.apk
